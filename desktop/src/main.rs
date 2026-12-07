@@ -28,6 +28,9 @@ mod shortcuts;
 mod sidebar;
 mod state;
 mod theme;
+// Logika editor tema tanpa GPUI; widget-nya dipakai di F4.6.
+#[allow(dead_code)]
+mod theme_edit;
 #[cfg(test)]
 mod ui_tests;
 mod workspace;

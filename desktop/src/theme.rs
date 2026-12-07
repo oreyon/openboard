@@ -25,8 +25,7 @@ impl Rgb {
         Rgb(self.0 + (o.0 - self.0) * t, self.1 + (o.1 - self.1) * t, self.2 + (o.2 - self.2) * t)
     }
 
-    /// `#RRGGBB`, sama dengan `Rgb::css` di app GTK; dipakai test untuk membandingkan angka.
-    #[cfg(test)]
+    /// `#RRGGBB`, sama dengan `Rgb::css` di app GTK; dipakai editor tema dan test untuk membandingkan angka.
     pub fn css(self) -> String {
         let b = |c: f64| (c.clamp(0.0, 1.0) * 255.0).round() as u8;
         format!("#{:02X}{:02X}{:02X}", b(self.0), b(self.1), b(self.2))
