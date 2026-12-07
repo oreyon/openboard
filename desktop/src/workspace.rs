@@ -1,8 +1,12 @@
 //! State window satu `Entity` dan layout-nya: sidebar 240 px di kiri, kartu halaman berisi board di kanan.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
 use openboard_core::{Lane, Module, Project, ProjectStore, TaskItem, TaskLabel};
 
@@ -24,8 +28,27 @@ pub struct Workspace {
     version: i64,
     appearance: Appearance,
     font_family: SharedString,
+    /// Bounds card per lane dari prepaint terakhir, urut seperti di layar: `lane_id -> [(task_id, bounds)]`.
+    pub card_bounds: CardBounds,
+    /// Field "New task" yang sedang terbuka; paling banyak satu.
+    pub new_task: Option<NewTask>,
     _appearance_observer: Subscription,
     _poll: Option<Task<()>>,
+}
+
+pub type CardBounds = Rc<RefCell<HashMap<String, Vec<(String, Bounds<Pixels>)>>>>;
+
+pub struct NewTask {
+    pub lane_id: String,
+    pub state: Entity<InputState>,
+    _subscription: Subscription,
+}
+
+/// Nilai yang dibawa saat card di-drag.
+#[derive(Clone)]
+pub struct DraggedCard {
+    pub id: String,
+    pub title: String,
 }
 
 impl Workspace {
@@ -49,6 +72,8 @@ impl Workspace {
             version: 0,
             appearance,
             font_family,
+            card_bounds: CardBounds::default(),
+            new_task: None,
             _appearance_observer: observer,
             _poll: None,
         };
@@ -102,6 +127,63 @@ impl Workspace {
         let version = self.store.data_version().unwrap_or(self.version);
         if version != self.version {
             self.reload();
+            cx.notify();
+        }
+    }
+
+    /// Card dijatuhkan di lane: index mengikuti aturan app GTK, yaitu sebelum card pertama
+    /// yang titik tengahnya di bawah pointer, dihitung tanpa card yang di-drag.
+    pub fn drop_card(&mut self, card: &DraggedCard, lane_id: &str, pointer_y: Pixels, cx: &mut Context<Self>) {
+        let index = self.card_bounds.borrow().get(lane_id).map_or(0, |cards| {
+            cards
+                .iter()
+                .filter(|(id, _)| *id != card.id)
+                .take_while(|(_, bounds)| bounds.center().y < pointer_y)
+                .count()
+        });
+        if let Err(error) = self.store.move_task(card.id.clone(), lane_id.to_string(), index as u32) {
+            eprintln!("openboard-desktop: tidak bisa memindahkan task: {error}");
+        }
+        self.reload();
+        cx.notify();
+    }
+
+    /// Buka field "New task" di bawah lane dan fokuskan.
+    pub fn open_new_task(&mut self, lane_id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let state = cx.new(|cx| InputState::new(window, cx).placeholder("Task title"));
+        state.update(cx, |state, cx| state.focus(window, cx));
+        let subscription = cx.subscribe_in(&state, window, |this, _, event: &InputEvent, window, cx| match event {
+            InputEvent::PressEnter { .. } => this.submit_new_task(window, cx),
+            InputEvent::Blur => this.close_new_task(cx),
+            _ => {}
+        });
+        self.new_task = Some(NewTask { lane_id, state, _subscription: subscription });
+        cx.notify();
+    }
+
+    /// Enter: simpan judul yang tidak kosong lalu kosongkan field. Enter yang datang saat
+    /// masih ada marked text milik IME tidak membuat task.
+    pub fn submit_new_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(new_task) = &self.new_task else { return };
+        let state = new_task.state.clone();
+        if state.read(cx).is_composing() {
+            return;
+        }
+        let title = state.read(cx).value().trim().to_string();
+        if title.is_empty() {
+            return;
+        }
+        match self.store.create_task(new_task.lane_id.clone(), title, false) {
+            Ok(_) => state.update(cx, |state, cx| state.clean(window, cx)),
+            Err(error) => eprintln!("openboard-desktop: tidak bisa membuat task: {error}"),
+        }
+        self.reload();
+        cx.notify();
+    }
+
+    /// Escape atau blur. Aman dipanggil berkali-kali.
+    pub fn close_new_task(&mut self, cx: &mut Context<Self>) {
+        if self.new_task.take().is_some() {
             cx.notify();
         }
     }
@@ -246,7 +328,7 @@ impl Render for Workspace {
             .border_1()
             .border_color(palette.border)
             .text_color(palette.page_fg.rgba())
-            .child(board::board(self, &palette));
+            .child(board::board(self, &palette, cx));
         div()
             .flex()
             .size_full()
