@@ -114,6 +114,13 @@ impl Buffer {
         self.group = if word { Group::Typing } else { Group::None };
     }
 
+    /// Menempel: seperti `insert`, tapi selalu jadi satu langkah undo sendiri.
+    pub fn paste(&mut self, text: &str) {
+        self.break_group();
+        self.insert(text);
+        self.break_group();
+    }
+
     pub fn backspace(&mut self) {
         let range = self.erase_range(prev_boundary);
         self.erase(range);

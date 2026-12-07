@@ -1969,10 +1969,13 @@ fn notes_undo_redo(cx: &mut TestAppContext) {
     step(cx, handle, |window, cx| window.press("ctrl-z", cx));
     step(cx, handle, |window, cx| window.press("ctrl-shift-z", cx));
     assert_eq!(notes_text(cx, &notes), "abc\ndef");
-    // Paste juga satu langkah undo.
-    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("!".into())));
+    // Paste langsung setelah ketikan tetap satu langkah undo sendiri.
+    step(cx, handle, |window, cx| window.input("gh", cx));
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("ij".into())));
     step(cx, handle, |window, cx| window.press("ctrl-v", cx));
-    assert_eq!(notes_text(cx, &notes), "abc\ndef!");
+    assert_eq!(notes_text(cx, &notes), "abc\ndefghij");
+    step(cx, handle, |window, cx| window.press("ctrl-z", cx));
+    assert_eq!(notes_text(cx, &notes), "abc\ndefgh");
     step(cx, handle, |window, cx| window.press("ctrl-z", cx));
     assert_eq!(notes_text(cx, &notes), "abc\ndef");
     blur(cx, handle, &workspace);

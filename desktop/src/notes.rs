@@ -495,8 +495,8 @@ impl NotesEditor {
         } else if a.is::<PasteText>() {
             let text = cx.read_from_clipboard().and_then(|item| item.text());
             if let Some(text) = text.filter(|t| !t.is_empty()) {
-                // `insert` menormalisasi CRLF dan CR jadi LF.
-                self.edit(window, cx, |b| b.insert(&text));
+                // `paste` menormalisasi CRLF dan CR jadi LF, dan jadi satu langkah undo.
+                self.edit(window, cx, |b| b.paste(&text));
             }
         } else if a.is::<FocusNextField>() {
             window.focus_next(cx);
