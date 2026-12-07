@@ -1282,6 +1282,24 @@ fn panel_opens_and_closes(cx: &mut TestAppContext) {
     step(cx, handle, |window, _| assert!(window.try_find("task-panel").is_none()));
     assert_eq!(panel_open(&workspace, cx), None);
 
+    // Field New task di atas panel: Escape menutup field saja.
+    let lane = cx.update(|cx| workspace.read(cx).lanes[0].id.clone());
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    step(cx, handle, |window, cx| window.click(name("new-task", &lane), cx));
+    assert!(cx.update(|cx| workspace.read(cx).new_task.is_some()));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(cx.update(|cx| workspace.read(cx).new_task.is_none()), "Escape tidak menutup field New task");
+    assert_eq!(panel_open(&workspace, cx), Some(card.clone()), "Escape field New task ikut menutup panel");
+
+    // Popover Display di atas panel: Escape menutup popover saja.
+    step(cx, handle, |window, cx| window.click("display-button", cx));
+    step(cx, handle, |window, _| assert!(window.find("display-list").visible(), "popover Display tidak terbuka"));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("display-list").is_none(), "Escape tidak menutup popover"));
+    assert_eq!(panel_open(&workspace, cx), Some(card.clone()), "Escape popover ikut menutup panel");
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert_eq!(panel_open(&workspace, cx), None);
+
     // History tab.
     step(cx, handle, |window, cx| window.click(name("card", &card), cx));
     step(cx, handle, |window, cx| window.click("panel-history", cx));

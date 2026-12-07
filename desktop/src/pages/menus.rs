@@ -33,6 +33,17 @@ fn slug(title: &str) -> String {
 }
 
 /// Tombol icon pembuka popover; icon berwarna accent saat `on`.
+/// Popover memindahkan fokus ke handle miliknya, yang tidak dirender lagi setelah popover
+/// menutup. Tanpa ini Escape berikutnya tidak sampai ke root, jadi panel tidak bisa ditutup.
+fn refocus(workspace: &Workspace) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+    let focus = workspace.focus.clone();
+    move |open, window, cx| {
+        if !*open {
+            window.focus(&focus, cx);
+        }
+    }
+}
+
 fn trigger(id: &'static str, icon: &str, color: Rgba) -> Button {
     Button::new(id).icon(Icon::empty().path(assets::ui_path(icon)).text_color(color)).ghost().small()
 }
@@ -103,6 +114,7 @@ pub fn filter_menu(workspace: &Workspace, palette: &Palette, cx: &mut Context<Wo
     let color = if filter.active() { palette.accent.rgba() } else { fg.alpha(0.75) };
     Popover::new("filter-menu")
         .anchor(Anchor::TopRight)
+        .on_open_change(refocus(workspace))
         .trigger(trigger("filter-button", "filter", color))
         .content(move |_, _, _| {
             let ws = &weak;
@@ -185,6 +197,7 @@ pub fn display_menu(workspace: &Workspace, palette: &Palette, cx: &mut Context<W
     let weak = cx.weak_entity();
     Popover::new("display-menu")
         .anchor(Anchor::TopRight)
+        .on_open_change(refocus(workspace))
         .trigger(trigger("display-button", "sliders", fg.alpha(0.75)))
         .content(move |_, _, _| {
             let ws = &weak;
