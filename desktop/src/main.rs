@@ -8,8 +8,10 @@ mod dates;
 mod dialogs;
 mod env;
 mod menu;
+mod pages;
 mod parts;
 mod settings;
+mod sidebar;
 mod state;
 mod theme;
 #[cfg(test)]

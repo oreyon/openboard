@@ -523,3 +523,105 @@ fn menu_runs_item(cx: &mut TestAppContext) {
     step(cx, handle, |window, cx| window.click("menu-dots", cx));
     step(cx, handle, |window, _| assert!(window.find("popup-menu").visible(), "menu dots tidak terbuka"));
 }
+
+#[gpui_kit::test]
+fn sidebar_opens_every_view(cx: &mut TestAppContext) {
+    use crate::state::View;
+    let (handle, workspace) = open(cx);
+    for view in [View::Home, View::Overview, View::Items, View::Modules, View::Labels] {
+        step(cx, handle, |window, cx| window.click(name("nav", view.slug()), cx));
+        cx.update(|cx| assert_eq!(workspace.read(cx).view, view));
+        step(cx, handle, |window, _| {
+            assert!(window.find(name("page", view.slug())).visible(), "page-{} tidak terlihat", view.slug());
+        });
+    }
+    // Archived dibuka lewat menu project di header: Move right, Archived work items, Archive project.
+    step(cx, handle, |window, cx| window.click("project-menu", cx));
+    step(cx, handle, |window, _| assert!(window.find("popup-menu").visible()));
+    step(cx, handle, |window, cx| window.press("down", cx));
+    step(cx, handle, |window, cx| window.press("down", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).view, View::Archived));
+    step(cx, handle, |window, _| assert!(window.find("page-archived").visible()));
+}
+
+#[gpui_kit::test]
+fn sidebar_module_filters_board(cx: &mut TestAppContext) {
+    use crate::state::{Filter, View};
+    let (handle, workspace) = open(cx);
+    // Module yang punya task, supaya board tidak kosong.
+    let module = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.modules
+            .iter()
+            .find(|m| ws.tasks.iter().any(|t| t.module_id.as_ref() == Some(&m.id)))
+            .expect("sample butuh module dengan task")
+            .id
+            .clone()
+    });
+    step(cx, handle, |window, cx| window.click("nav-overview", cx));
+    step(cx, handle, |window, cx| window.click(name("side-module", &module), cx));
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.view, View::Items);
+        assert_eq!(ws.filter, Filter::module(&module));
+    });
+    step(cx, handle, |window, cx| {
+        let ws = workspace.read(cx);
+        let mut seen = 0;
+        for task in &ws.tasks {
+            let shown = window.try_find(name("card", &task.id)).is_some_and(|c| c.visible());
+            if task.module_id.as_ref() == Some(&module) {
+                seen += usize::from(shown);
+            } else {
+                assert!(!shown, "card {} di luar module tetap tampil", task.title);
+            }
+        }
+        assert!(seen > 0, "tidak ada card module yang terlihat");
+    });
+    // Tab lain menghapus filter.
+    step(cx, handle, |window, cx| window.click("nav-items", cx));
+    cx.update(|cx| assert!(!workspace.read(cx).filter.active()));
+}
+
+#[gpui_kit::test]
+fn sidebar_pins(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let pins = cx.update(|cx| workspace.read(cx).pins.clone());
+    assert!(pins.len() >= 2, "sample butuh dua pin di project pertama");
+    for pin in &pins {
+        step(cx, handle, |window, _| {
+            assert!(window.find(name("pin", &pin.id)).visible(), "pin {} tidak terlihat", pin.id)
+        });
+    }
+    // Pin pertama: menu berisi Move down lalu Unpin.
+    let first = pins[0].clone();
+    step(cx, handle, |window, cx| window.right_click(name("pin", &first.id), cx));
+    step(cx, handle, |window, _| assert!(window.find("popup-menu").visible(), "menu pin tidak terbuka"));
+    step(cx, handle, |window, cx| window.press("down", cx));
+    step(cx, handle, |window, cx| window.press("down", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    let left = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.store.pins(ws.pid.clone()).unwrap()
+    });
+    assert_eq!(left.len(), pins.len() - 1);
+    assert!(!left.iter().any(|p| p.id == first.id), "pin masih ada di store");
+    step(cx, handle, |window, _| assert!(window.try_find(name("pin", &first.id)).is_none()));
+}
+
+#[gpui_kit::test]
+fn sidebar_hidden_by_setting(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, _| assert!(window.find("nav-home").visible()));
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.settings.sidebar = false;
+            cx.notify();
+        })
+    });
+    step(cx, handle, |window, _| {
+        assert!(window.try_find("nav-home").is_none_or(|row| !row.visible()));
+        assert!(window.find("page-items").visible());
+    });
+}

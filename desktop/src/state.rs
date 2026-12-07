@@ -26,6 +26,18 @@ impl View {
             _ => return None,
         })
     }
+
+    /// Nama pendek untuk id elemen (`nav-<slug>`, `page-<slug>`).
+    pub fn slug(self) -> &'static str {
+        match self {
+            View::Home => "home",
+            View::Overview => "overview",
+            View::Items => "items",
+            View::Modules => "modules",
+            View::Labels => "labels",
+            View::Archived => "archived",
+        }
+    }
 }
 
 /// Menu Filters: work item lolos bila cocok dengan setiap bagian yang diisi.

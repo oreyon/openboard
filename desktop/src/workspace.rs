@@ -1,4 +1,4 @@
-//! State window satu `Entity` dan layout-nya: sidebar 240 px di kiri, kartu halaman berisi board di kanan.
+//! State window satu `Entity` dan layout-nya: sidebar 240 px di kiri (`sidebar.rs`), kartu halaman di kanan (`pages`).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -13,13 +13,12 @@ use std::path::PathBuf;
 
 use openboard_core::{CoreError, Lane, Module, Pin, PinKind, Project, ProjectStore, TaskItem, TaskLabel, TaskStatus};
 
-use crate::assets;
-use crate::board;
 use crate::dates::Clock;
 use crate::dialogs::{self, Dialog};
 use crate::env::{self, Appearance, Options};
-use crate::parts;
+use crate::pages;
 use crate::settings::Settings;
+use crate::sidebar;
 use crate::state::{Filter, View};
 use crate::theme::{self, Palette, Rgb};
 
@@ -410,106 +409,14 @@ impl Workspace {
         }
     }
 
-    fn sidebar(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
-        let fg = palette.sidebar_fg;
-        let dim = fg.alpha(0.6);
-        let nav =
-            [("home", "Home"), ("grid", "Overview"), ("layers", "Work items"), ("cube", "Modules"), ("tag", "Labels")]
-                .into_iter()
-                .map(|(icon, name)| {
-                    // Hanya Work items yang aktif di prototype; baris lain belum melakukan apa-apa.
-                    let selected = name == "Work items";
-                    let row = div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_2p5()
-                        .py_1p5()
-                        .rounded_lg()
-                        .child(svg().path(assets::ui_path(icon)).size(px(15.0)).flex_none().text_color(fg.rgba()))
-                        .child(name);
-                    if selected { row.bg(fg.alpha(0.12)).font_weight(FontWeight::MEDIUM) } else { row }
-                });
-        let heading = |title: &'static str| {
-            div()
-                .px_2p5()
-                .pt_4()
-                .pb_1()
-                .text_size(px(11.0))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(dim)
-                .child(title)
-        };
-        let item_row = |leading: AnyElement, name: String| {
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2p5()
-                .py_1()
-                .rounded_lg()
-                .child(leading)
-                .child(div().truncate().child(name))
-        };
-        let modules = self.modules.iter().map(|module| {
-            let icon = svg().path(assets::ui_path("cube")).size(px(14.0)).flex_none().text_color(dim);
-            item_row(icon.into_any_element(), module.name.clone())
-        });
-        let labels = self.labels.iter().map(|label| {
-            let dot =
-                div().size(px(9.0)).flex_none().rounded_full().bg(parts::color(&label.color, palette.side_dark).rgba());
-            item_row(dot.into_any_element(), label.name.clone())
-        });
-        let mut lists = div().id("sidebar-lists").flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col();
-        if !self.modules.is_empty() {
-            lists = lists.child(heading("Modules")).children(modules);
-        }
-        if !self.labels.is_empty() {
-            lists = lists.child(heading("Labels")).children(labels);
-        }
-        div()
-            .flex()
-            .flex_col()
-            .w(px(240.0))
-            .flex_none()
-            .h_full()
-            .px_2p5()
-            .pt_1()
-            .pb_2()
-            .text_color(fg.rgba())
-            .child(div().px_2p5().py_2().font_weight(FontWeight::BOLD).text_size(px(14.0)).child("OpenBoard"))
-            .children(nav)
-            .child(lists)
-            .child(self.project_dots(palette, cx))
+    /// Window sempit (< 1100 px, setengah layar saat tiled): sidebar memberi tempat ke panel task.
+    pub fn compact(window: &Window) -> bool {
+        window.viewport_size().width < px(1100.0)
     }
 
-    /// Dot project di bawah sidebar; yang terpilih menampilkan icon-nya.
-    fn project_dots(&self, palette: &Palette, cx: &mut Context<Self>) -> Div {
-        let fg = palette.sidebar_fg;
-        let dots = self.projects.iter().map(|project| {
-            let current = project.id == self.pid;
-            let inner: AnyElement = if !current {
-                let tint = if project.color.is_empty() { fg } else { Rgb::token(&project.color, palette.side_dark) };
-                div().size(px(8.0)).rounded_full().bg(tint.alpha(0.7)).into_any_element()
-            } else {
-                parts::project_tile(project, 16.0, fg.rgba())
-            };
-            let id = project.id.clone();
-            let dot = div()
-                .id(SharedString::from(format!("project-{}", project.id)))
-                .flex()
-                .items_center()
-                .justify_center()
-                .size(px(28.0))
-                .rounded_full()
-                .cursor_pointer()
-                .hover(|style| style.bg(fg.alpha(0.08)))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_project(id.clone(), cx)))
-                .child(inner);
-            let dot = if current { dot.bg(fg.alpha(0.12)) } else { dot };
-            dot.test_support()
-        });
-        div().flex().flex_none().justify_center().items_center().gap_1().pt_2().children(dots)
+    /// Sidebar tampil kecuali dimatikan di Settings, atau window compact dengan panel task terbuka.
+    pub fn sidebar_shown(&self, window: &Window) -> bool {
+        self.settings.sidebar && !(Self::compact(window) && self.selected.is_some())
     }
 }
 
@@ -525,7 +432,7 @@ impl Render for Workspace {
         let dark = self.is_dark(window);
         let mut palette = Palette::new(self.project(), dark);
         palette.accent = theme::accent(&self.settings.accent, dark);
-        let sidebar = self.sidebar(&palette, cx);
+        let sidebar = self.sidebar_shown(window).then(|| sidebar::sidebar(self, &palette, cx));
         // Halaman tidak `h_full`: margin vertikal ditambah `h_full` membuat bawahnya terpotong;
         // tinggi datang dari stretch di flex row.
         let page = div()
@@ -541,7 +448,9 @@ impl Render for Workspace {
             .border_1()
             .border_color(palette.border)
             .text_color(palette.page_fg.rgba())
-            .child(board::board(self, &palette, cx));
+            .child(pages::page(self, &palette, cx));
+        // Sidebar disembunyikan: halaman diberi margin kiri 8 px (`.ob-page.ob-full`).
+        let page = if sidebar.is_none() { page.ml_2() } else { page };
         div()
             .flex()
             .size_full()
@@ -549,7 +458,7 @@ impl Render for Workspace {
             .text_size(px(13.0))
             .bg(palette.window_background())
             .relative()
-            .child(sidebar)
+            .children(sidebar)
             .child(page)
             .children(dialogs::overlays(self, &palette, cx))
     }
