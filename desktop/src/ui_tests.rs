@@ -47,6 +47,7 @@ fn open_with(
     cx.update(crate::dialogs::init);
     cx.update(crate::panel::init);
     cx.update(crate::notes::init);
+    cx.update(crate::shortcuts::init);
     let (window, workspace) = cx.update(|cx| {
         let bounds = Bounds { origin: Point::default(), size: size(px(width), px(height)) };
         let window_options =
@@ -2039,4 +2040,261 @@ fn notes_scrolls_to_caret(cx: &mut TestAppContext) {
     let (panel, (at, _)) =
         step(cx, handle, |window, cx| (window.find("panel-notes").bounds(), notes.read(cx).caret_point().unwrap()));
     assert!(at.y >= panel.top(), "caret {at:?} di atas panel-notes {panel:?}");
+}
+
+fn view(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> crate::state::View {
+    cx.update(|cx| workspace.read(cx).view)
+}
+
+fn root_focused(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> bool {
+    let root = cx.update(|cx| workspace.read(cx).focus.clone());
+    step(cx, handle, |window, _| root.is_focused(window))
+}
+
+fn open_test_prompt(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    step(cx, handle, |window, cx| {
+        workspace.update(cx, |w, cx| w.prompt("Rename", "Nama", |_, _, _, _| {}, window, cx))
+    });
+}
+
+#[gpui_kit::test]
+fn shortcuts_navigate(cx: &mut TestAppContext) {
+    use crate::state::View;
+    let (handle, workspace) = open(cx);
+    assert_eq!(view(&workspace, cx), View::Items);
+    step(cx, handle, |window, cx| window.press("ctrl-0", cx));
+    assert_eq!(view(&workspace, cx), View::Home);
+
+    // Alt+angka membuka project ke-n dan kembali ke board.
+    let projects: Vec<String> = cx.update(|cx| workspace.read(cx).projects.iter().map(|p| p.id.clone()).collect());
+    assert!(projects.len() >= 3);
+    step(cx, handle, |window, cx| window.press("alt-2", cx));
+    assert_eq!(cx.update(|cx| workspace.read(cx).pid.clone()), projects[1]);
+    assert_eq!(view(&workspace, cx), View::Items);
+    step(cx, handle, |window, cx| window.press("alt-3", cx));
+    assert_eq!(cx.update(|cx| workspace.read(cx).pid.clone()), projects[2]);
+    // Angka tanpa project tidak berbuat apa-apa.
+    step(cx, handle, |window, cx| window.press("alt-9", cx));
+    assert_eq!(cx.update(|cx| workspace.read(cx).pid.clone()), projects[2]);
+
+    // Ctrl+S menyembunyikan dan memunculkan sidebar.
+    step(cx, handle, |window, cx| window.press("ctrl-s", cx));
+    assert!(!cx.update(|cx| workspace.read(cx).settings.sidebar));
+    step(cx, handle, |window, _| assert!(window.try_find("nav-home").is_none(), "sidebar masih tampil"));
+    step(cx, handle, |window, cx| window.press("ctrl-s", cx));
+    assert!(cx.update(|cx| workspace.read(cx).settings.sidebar));
+    step(cx, handle, |window, _| assert!(window.find("nav-home").visible()));
+}
+
+#[gpui_kit::test]
+fn shortcuts_move_selected_task(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (card, _) = two_cards(&workspace, cx);
+    let lanes: Vec<String> = cx.update(|cx| workspace.read(cx).lanes.iter().map(|l| l.id.clone()).collect());
+    // Tanpa task terpilih: tidak ada yang berubah.
+    step(cx, handle, |window, cx| window.press("ctrl-]", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().lane_id, lanes[0]);
+
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    step(cx, handle, |window, cx| window.press("ctrl-]", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().lane_id, lanes[1]);
+    // Masuk di ujung lane.
+    let last = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.tasks.iter().rfind(|t| t.lane_id == lanes[1]).map(|t| t.id.clone())
+    });
+    assert_eq!(last.as_deref(), Some(card.as_str()));
+    step(cx, handle, |window, cx| window.press("ctrl-[", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().lane_id, lanes[0]);
+    // Lane pertama: tidak ada lane sebelumnya.
+    step(cx, handle, |window, cx| window.press("ctrl-[", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().lane_id, lanes[0]);
+
+    step(cx, handle, |window, cx| window.press("ctrl-enter", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().status, TaskStatus::Done);
+}
+
+#[gpui_kit::test]
+fn shortcuts_work_in_fields(cx: &mut TestAppContext) {
+    use crate::state::View;
+    let (handle, workspace) = open(cx);
+    let (card, _) = two_cards(&workspace, cx);
+    let lanes: Vec<String> = cx.update(|cx| workspace.read(cx).lanes.iter().map(|l| l.id.clone()).collect());
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    focus_title(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.input("Judul pindah", cx));
+
+    // Ctrl+] di title: task pindah (title disimpan dulu), teks field tidak di-indent.
+    step(cx, handle, |window, cx| window.press("ctrl-]", cx));
+    let stored = stored_task(&workspace, cx, &card).unwrap();
+    assert_eq!(stored.lane_id, lanes[1]);
+    assert_eq!(stored.title, "Judul pindah");
+    let (title, _) = panel_states(&workspace, cx);
+    assert_eq!(cx.update(|cx| title.read(cx).value().to_string()), "Judul pindah");
+    step(cx, handle, |window, cx| window.press("ctrl-[", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().lane_id, lanes[0]);
+    assert_eq!(cx.update(|cx| title.read(cx).value().to_string()), "Judul pindah");
+
+    // Di notes juga.
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("ctrl-]", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().lane_id, lanes[1]);
+
+    focus_title(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("ctrl-0", cx));
+    assert_eq!(view(&workspace, cx), View::Home);
+}
+
+#[gpui_kit::test]
+fn shortcuts_wait_for_dialogs(cx: &mut TestAppContext) {
+    use crate::state::View;
+    let (handle, workspace) = open(cx);
+    let pid = cx.update(|cx| workspace.read(cx).pid.clone());
+
+    // Prompt: fokus di field-nya, shortcut diam.
+    open_test_prompt(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("ctrl-0", cx));
+    step(cx, handle, |window, cx| window.press("alt-2", cx));
+    step(cx, handle, |window, cx| window.press("ctrl-s", cx));
+    assert_eq!(view(&workspace, cx), View::Items, "Ctrl+0 jalan di bawah prompt");
+    assert_eq!(cx.update(|cx| workspace.read(cx).pid.clone()), pid);
+    assert!(cx.update(|cx| workspace.read(cx).settings.sidebar));
+    assert!(cx.update(|cx| workspace.read(cx).dialog.is_some()));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+
+    // Konfirmasi.
+    step(cx, handle, |window, cx| {
+        workspace.update(cx, |w, cx| w.confirm("Delete?", "", "Delete", |_, _, _| {}, window, cx))
+    });
+    step(cx, handle, |window, cx| window.press("ctrl-0", cx));
+    assert_eq!(view(&workspace, cx), View::Items, "Ctrl+0 jalan di bawah konfirmasi");
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(cx.update(|cx| workspace.read(cx).dialog.is_none()));
+
+    // Error.
+    step(cx, handle, |_, cx| workspace.update(cx, |w, cx| w.show_error("Gagal", cx)));
+    step(cx, handle, |window, cx| window.press("ctrl-0", cx));
+    assert_eq!(view(&workspace, cx), View::Items, "Ctrl+0 jalan di bawah error");
+
+    // Semua tertutup: shortcut jalan lagi.
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    step(cx, handle, |window, cx| window.press("ctrl-0", cx));
+    assert_eq!(view(&workspace, cx), View::Home);
+}
+
+#[gpui_kit::test]
+fn focus_returns_after_panel(cx: &mut TestAppContext) {
+    use crate::state::View;
+    let (handle, workspace) = open(cx);
+    let (card, _) = two_cards(&workspace, cx);
+    assert!(root_focused(cx, handle, &workspace), "root tidak fokus saat window terbuka");
+
+    // Escape di title menutup panel; fokus kembali ke root.
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    focus_title(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert_eq!(panel_open(&workspace, cx), None);
+    assert!(root_focused(cx, handle, &workspace), "fokus hilang setelah panel tertutup");
+
+    // Prompt ditutup: fokus kembali ke root.
+    open_test_prompt(cx, handle, &workspace);
+    assert!(!root_focused(cx, handle, &workspace));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(root_focused(cx, handle, &workspace), "fokus hilang setelah prompt tertutup");
+
+    // Prompt yang membuka prompt kedua: fokus tetap di field prompt kedua.
+    let ws = workspace.clone();
+    step(cx, handle, |window, cx| {
+        ws.update(cx, |w, cx| {
+            w.prompt("Satu", "a", |w, _, window, cx| w.prompt("Dua", "b", |_, _, _, _| {}, window, cx), window, cx)
+        })
+    });
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    let input = cx.update(|cx| match &workspace.read(cx).dialog {
+        Some(crate::dialogs::Dialog::Prompt { input, .. }) => input.clone(),
+        _ => panic!("prompt kedua tidak terbuka"),
+    });
+    step(cx, handle, |window, cx| {
+        assert!(input.read(cx).focus_handle(cx).is_focused(window), "prompt kedua tidak fokus")
+    });
+    step(cx, handle, |window, cx| window.press("escape", cx));
+
+    // Shortcut sampai lagi.
+    step(cx, handle, |window, cx| window.press("ctrl-0", cx));
+    assert_eq!(view(&workspace, cx), View::Home);
+}
+
+#[gpui_kit::test]
+fn error_closes_on_escape(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (card, _) = two_cards(&workspace, cx);
+    let error = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).error.clone());
+    let error_focused = |cx: &mut TestAppContext| {
+        let focus = cx.update(|cx| workspace.read(cx).error_focus.clone());
+        step(cx, handle, |window, _| focus.is_focused(window))
+    };
+
+    // Escape menutup error saja; panel di bawahnya tetap terbuka.
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    focus_title(cx, handle, &workspace);
+    step(cx, handle, |_, cx| workspace.update(cx, |w, cx| w.show_error("Gagal satu", cx)));
+    assert!(error_focused(cx), "error tidak mengambil fokus");
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(error(cx).is_none(), "Escape tidak menutup error");
+    assert_eq!(panel_open(&workspace, cx), Some(card.clone()), "Escape error ikut menutup panel");
+    assert!(root_focused(cx, handle, &workspace));
+
+    // Enter juga.
+    step(cx, handle, |_, cx| workspace.update(cx, |w, cx| w.show_error("Gagal dua", cx)));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert!(error(cx).is_none(), "Enter tidak menutup error");
+
+    // Error di atas prompt: Escape menutup error, fokus kembali ke prompt.
+    open_test_prompt(cx, handle, &workspace);
+    step(cx, handle, |_, cx| workspace.update(cx, |w, cx| w.show_error("Gagal tiga", cx)));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(error(cx).is_none());
+    assert!(cx.update(|cx| workspace.read(cx).dialog.is_some()), "Escape error ikut menutup prompt");
+    let input = cx.update(|cx| match &workspace.read(cx).dialog {
+        Some(crate::dialogs::Dialog::Prompt { input, .. }) => input.clone(),
+        _ => panic!("prompt hilang"),
+    });
+    step(cx, handle, |window, cx| assert!(input.read(cx).focus_handle(cx).is_focused(window), "prompt tidak fokus"));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(cx.update(|cx| workspace.read(cx).dialog.is_none()));
+}
+
+#[gpui_kit::test]
+fn act_keeps_shown_error(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let lane = cx.update(|cx| workspace.read(cx).lanes[0].id.clone());
+    step(cx, handle, |_, cx| {
+        workspace.update(cx, |w, cx| {
+            let result = w.store.create_task("lane-yang-tidak-ada".into(), "x".into(), false);
+            assert!(w.act(result, cx).is_none());
+        })
+    });
+    let first = cx.update(|cx| workspace.read(cx).error.clone()).expect("error tersimpan");
+
+    // Tulisan sukses (mis. autosave) tidak menutup error yang tampil.
+    step(cx, handle, |_, cx| {
+        workspace.update(cx, |w, cx| {
+            let result = w.store.create_task(lane.clone(), "Sukses".into(), false);
+            assert!(w.act(result, cx).is_some());
+        })
+    });
+    assert_eq!(cx.update(|cx| workspace.read(cx).error.clone()).as_deref(), Some(first.as_str()));
+    step(cx, handle, |window, _| assert!(window.find("error").visible()));
+
+    // Error baru mengganti yang lama.
+    step(cx, handle, |_, cx| {
+        workspace.update(cx, |w, cx| {
+            let result = w.store.move_task("task-yang-tidak-ada".into(), lane.clone(), 0);
+            assert!(w.act(result, cx).is_none());
+        })
+    });
+    let second = cx.update(|cx| workspace.read(cx).error.clone()).expect("error baru");
+    assert_ne!(second, first);
+    step(cx, handle, |window, cx| window.click("error-ok", cx));
+    assert!(cx.update(|cx| workspace.read(cx).error.is_none()));
 }

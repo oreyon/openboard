@@ -76,6 +76,13 @@ pub struct Workspace {
     pub focus_notes: bool,
     /// Focus handle root: Escape sampai ke sini saat tidak ada field yang fokus.
     pub focus: FocusHandle,
+    /// Focus handle dialog error; error yang tampil selalu memegang fokus.
+    pub error_focus: FocusHandle,
+    /// Lapis di atas halaman baru tertutup: render berikutnya mengembalikan fokus ke lapis
+    /// teratas yang tersisa, atau ke `focus`.
+    pub refocus: bool,
+    /// Jarak swipe horizontal di sidebar yang terkumpul (`shortcuts::swipe_sidebar`).
+    pub swipe: f32,
     /// Mode gelap dan accent yang terakhir diterapkan ke `Theme` gpui-component.
     applied_theme: Option<(bool, String)>,
     grain: crate::grain::GrainCache,
@@ -149,6 +156,9 @@ impl Workspace {
             history: Vec::new(),
             focus_notes: false,
             focus: cx.focus_handle(),
+            error_focus: cx.focus_handle(),
+            refocus: false,
+            swipe: 0.0,
             applied_theme: None,
             grain: Default::default(),
             _appearance_observer: observer,
@@ -218,17 +228,10 @@ impl Workspace {
     }
 
     /// Satu-satunya jalan menulis ke store: sukses berarti reload, gagal berarti pesan error.
+    /// Sukses tidak menutup error yang tampil; error hanya hilang lewat `close_error` atau
+    /// diganti error baru.
     pub fn act<T>(&mut self, result: Result<T, CoreError>, cx: &mut Context<Self>) -> Option<T> {
-        let value = match result {
-            Ok(value) => {
-                self.error = None;
-                Some(value)
-            }
-            Err(error) => {
-                self.error = Some(error.to_string());
-                None
-            }
-        };
+        let value = result.map_err(|error| self.error = Some(error.to_string())).ok();
         self.reload();
         cx.notify();
         value
@@ -480,6 +483,29 @@ impl Workspace {
         }
     }
 
+    /// Fokus tidak pernah hilang: error yang tampil memegangnya; lapis yang baru tertutup atau
+    /// elemen fokus yang hilang mengembalikannya ke dialog yang tersisa, lalu ke root.
+    fn settle_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.error.is_some() {
+            self.refocus = false;
+            if !self.error_focus.is_focused(window) {
+                window.focus(&self.error_focus, cx);
+            }
+            return;
+        }
+        if !std::mem::take(&mut self.refocus) && window.focused(cx).is_some() {
+            return;
+        }
+        match self.dialog.as_ref().map(|d| d.focus_handle(cx)) {
+            Some(handle) => {
+                if !handle.contains_focused(window, cx) {
+                    window.focus(&handle, cx);
+                }
+            }
+            None => window.focus(&self.focus, cx),
+        }
+    }
+
     /// Window sempit (< 1100 px, setengah layar saat tiled): sidebar memberi tempat ke panel task.
     pub fn compact(window: &Window) -> bool {
         window.viewport_size().width < px(1100.0)
@@ -494,6 +520,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_panel(window, cx);
+        self.settle_focus(window, cx);
         // Frame yang menampilkan hasil reload dari polling: dicatat untuk mengukur jeda agent ke layar.
         // Ditulis langsung di render, bukan `on_next_frame`, supaya test headless ikut menguji.
         if std::mem::take(&mut self.polled)
@@ -528,10 +555,11 @@ impl Render for Workspace {
         // Sidebar disembunyikan: halaman diberi margin kiri 8 px (`.ob-page.ob-full`).
         let page = if sidebar.is_none() { page.ml_2() } else { page };
         let task_panel = crate::panel::panel(self, &palette, window, cx);
-        div()
+        let root = div()
             .key_context(crate::panel::CONTEXT)
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &crate::panel::ClosePanel, _, cx| this.close_panel(cx)))
+            .on_action(cx.listener(|this, _: &crate::panel::ClosePanel, _, cx| this.close_panel(cx)));
+        crate::shortcuts::handlers(root, cx)
             .flex()
             .size_full()
             .font_family(self.font_family.clone())

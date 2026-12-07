@@ -124,7 +124,14 @@ impl Workspace {
     pub fn sync_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let task = self.selected.as_ref().and_then(|id| self.tasks.iter().find(|t| &t.id == id)).cloned();
         let Some(task) = task else {
-            self.panel = None;
+            // Panel tertutup dengan fokus di salah satu field-nya: fokus kembali ke root.
+            if let Some(panel) = self.panel.take()
+                && (panel.title.read(cx).focus_handle(cx).contains_focused(window, cx)
+                    || panel.due.read(cx).focus_handle(cx).contains_focused(window, cx)
+                    || panel.notes.read(cx).focus_handle(cx).contains_focused(window, cx))
+            {
+                self.refocus = true;
+            }
             return;
         };
         if self.panel.as_ref().is_none_or(|p| p.task_id != task.id) {
@@ -152,10 +159,6 @@ impl Workspace {
             panel.due.update(cx, |state, cx| state.set_value(due.clone(), window, cx));
             panel.due_loaded = panel.due.read(cx).value();
             panel.due_seen = due;
-        }
-        // Panel terbuka tanpa elemen fokus: root yang fokus supaya Escape sampai.
-        if window.focused(cx).is_none() {
-            window.focus(&self.focus, cx);
         }
     }
 
@@ -350,7 +353,7 @@ impl Workspace {
 
     /// Escape atau tombol close. Dialog dan error di atas window menang.
     pub fn close_panel(&mut self, cx: &mut Context<Self>) {
-        if self.dialog.is_some() || self.error.is_some() {
+        if self.blocked() {
             return;
         }
         if self.selected.is_some() {

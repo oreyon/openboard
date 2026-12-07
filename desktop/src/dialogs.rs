@@ -11,13 +11,19 @@ use crate::parts;
 use crate::theme::{Palette, Rgb};
 use crate::workspace::Workspace;
 
-actions!(dialog, [CloseDialog]);
+actions!(dialog, [CloseDialog, CloseError]);
 
 const CONTEXT: &str = "OpenBoardDialog";
+const ERROR_CONTEXT: &str = "OpenBoardError";
 
-/// Escape menutup dialog konfirmasi (prompt memakai `Escape` milik Input).
+/// Escape menutup dialog konfirmasi (prompt memakai `Escape` milik Input); Escape dan Enter
+/// menutup error.
 pub fn init(cx: &mut App) {
-    cx.bind_keys([KeyBinding::new("escape", CloseDialog, Some(CONTEXT))]);
+    cx.bind_keys([
+        KeyBinding::new("escape", CloseDialog, Some(CONTEXT)),
+        KeyBinding::new("escape", CloseError, Some(ERROR_CONTEXT)),
+        KeyBinding::new("enter", CloseError, Some(ERROR_CONTEXT)),
+    ]);
 }
 
 type OnText = Rc<dyn Fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)>;
@@ -27,6 +33,16 @@ type OnOk = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 pub enum Dialog {
     Prompt { title: SharedString, input: Entity<InputState>, on_ok: OnText, _subscription: Subscription },
     Confirm { message: SharedString, detail: SharedString, action: SharedString, on_ok: OnOk, focus: FocusHandle },
+}
+
+impl Dialog {
+    /// Handle yang memegang fokus selama dialog terbuka.
+    pub fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match self {
+            Dialog::Prompt { input, .. } => input.read(cx).focus_handle(cx),
+            Dialog::Confirm { focus, .. } => focus.clone(),
+        }
+    }
 }
 
 impl Workspace {
@@ -88,18 +104,23 @@ impl Workspace {
 
     pub fn close_dialog(&mut self, cx: &mut Context<Self>) {
         if self.dialog.take().is_some() {
+            self.refocus = true;
             cx.notify();
         }
     }
 
     pub fn close_error(&mut self, cx: &mut Context<Self>) {
         if self.error.take().is_some() {
+            self.refocus = true;
             cx.notify();
         }
     }
 
     /// OK pada prompt atau tombol aksi pada konfirmasi.
     pub fn submit_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Fokus kembali ke bawah hanya bila `on_ok` tidak memfokuskan sesuatu sendiri
+        // (prompt kedua sudah mengurus fokusnya).
+        let before = window.focused(cx);
         match &self.dialog {
             Some(Dialog::Prompt { input, on_ok, .. }) => {
                 let state = input.read(cx);
@@ -120,6 +141,9 @@ impl Workspace {
                 on_ok(self, window, cx);
             }
             None => return,
+        }
+        if window.focused(cx) == before {
+            self.refocus = true;
         }
         cx.notify();
     }
@@ -167,7 +191,13 @@ pub fn overlays(workspace: &Workspace, palette: &Palette, cx: &mut Context<Works
         let close = parts::primary("error-ok", "Close", palette.accent)
             .on_click(cx.listener(|this, _, _, cx| this.close_error(cx)))
             .test_support();
-        let body = div().id("error").child(head).child(div().flex().justify_end().mt_4().child(close));
+        let body = div()
+            .id("error")
+            .key_context(ERROR_CONTEXT)
+            .track_focus(&workspace.error_focus)
+            .on_action(cx.listener(|this, _: &CloseError, _, cx| this.close_error(cx)))
+            .child(head)
+            .child(div().flex().justify_end().mt_4().child(close));
         out.push(backdrop("error-backdrop", panel(palette, body)).into_any_element());
     }
     out

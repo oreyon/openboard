@@ -180,6 +180,8 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
     }
 
     div()
+        // Swipe dua jari ke samping: project sebelah (`Workspace::swipe_sidebar`).
+        .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.swipe_sidebar(event, cx)))
         .flex()
         .flex_col()
         .w(px(240.0))

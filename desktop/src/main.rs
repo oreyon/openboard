@@ -20,6 +20,7 @@ mod pages;
 mod panel;
 mod parts;
 mod settings;
+mod shortcuts;
 mod sidebar;
 mod state;
 mod theme;
@@ -68,11 +69,15 @@ fn main() -> ExitCode {
             dialogs::init(cx);
             panel::init(cx);
             notes::init(cx);
+            // Setelah `gpui_kit::init`: binding di dalam Input harus didaftarkan belakangan.
+            shortcuts::init(cx);
             let family = load_font(cx);
             Theme::update(cx, |theme| theme.font_family = family.clone());
 
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.0), px(800.0)), cx))),
+                // Lebih sempit dari ini notes di panel tinggal belasan piksel.
+                window_min_size: Some(size(px(720.0), px(520.0))),
                 titlebar: Some(TitlebarOptions { title: Some("OpenBoard".into()), ..Default::default() }),
                 ..Default::default()
             };
