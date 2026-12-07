@@ -1,5 +1,5 @@
 //! Sidebar: satu project sekaligus, tab-nya, Pinned, Modules, Labels, lalu dot project di bawah.
-//! Port dari `linux/src/sidebar.rs`.
+//! Port dari app GTK lama.
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;

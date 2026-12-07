@@ -1,5 +1,5 @@
 //! Work items sebagai List: per lane satu header (icon status, nama, jumlah) lalu baris task.
-//! Semua lane tampil, termasuk Backlog. Port dari `list` dan `line` di `linux/src/pages.rs`.
+//! Semua lane tampil, termasuk Backlog. Port dari `list` dan `line` di app GTK lama.
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;

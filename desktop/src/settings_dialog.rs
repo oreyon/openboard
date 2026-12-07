@@ -1,5 +1,5 @@
 //! Dialog Settings: semua pilihan langsung berlaku, tanpa Save. Port dari `settings` di
-//! `linux/src/dialogs.rs`.
+//! app GTK lama.
 
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::Button;

@@ -1,5 +1,5 @@
 //! Ctrl K: cari di semua project dan jalankan command. Port dari `palette` di
-//! `linux/src/dialogs.rs`. Hasil dihitung saat teks berubah, render hanya membaca state.
+//! app GTK lama. Hasil dihitung saat teks berubah, render hanya membaca state.
 
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::*;

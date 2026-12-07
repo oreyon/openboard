@@ -1,12 +1,17 @@
 # openboard-desktop
 
-A prototype of the OpenBoard window on [GPUI](https://www.gpui.rs) (through `gpui-kit`), for Windows
-first, on the same Rust core as the macOS and Linux apps. It exists to decide whether a GPUI app is
-worth building: it has the sidebar and every page (Home, Overview, Kanban and List with Filters and
-Display, Modules, Labels, Archived), the task panel with a Markdown notes editor, every dialog of the
-GTK app (work item and project forms, Settings, Ctrl K, icon picker, theme editor, export and
-import), its keyboard shortcuts, and it picks up changes from the `openboard` command within a
-second. No date picker (a text field, as in GTK).
+The OpenBoard app for Windows and Linux, on [GPUI](https://www.gpui.rs) (through `gpui-kit`) and
+the same Rust core as the macOS app. It replaced the earlier GTK app and reads its data and
+settings. It has the sidebar and every page (Home, Overview, Kanban and List with Filters and
+Display, Modules, Labels, Archived), the task panel with a Markdown notes editor, every dialog (work
+item and project forms, Settings, Ctrl K, icon picker, theme editor, export and import), the
+keyboard shortcuts, and it picks up changes from the `openboard` command within a second. No date
+picker (a text field, as in the GTK app).
+
+One executable: with arguments it is the `openboard` agent command, without them the window. The
+installers below put it in place, and CI builds and tests it on Windows and Ubuntu. Starting it
+again opens a second window rather than raising the first (the GTK app used D-Bus for that); two
+windows are safe, since each polls the store for changes.
 
 ## Layout
 
@@ -126,7 +131,7 @@ not comparable. Close other builds and apps while measuring.
 
 ## Status
 
-Prototype, December 2026, Ryzen 5 3600, 144 Hz display, board of the sample project (last run
+Windows numbers, December 2026, Ryzen 5 3600, 144 Hz display, board of the sample project (last run
 after the task panel and notes editor: 251 ms, 62 MB, 0.03 % idle, 0.05 % minimized, with one
 earlier run at 0.16 % and 0.44 %; a change from the command
 shows within a second, 27 to 413 ms in two runs):

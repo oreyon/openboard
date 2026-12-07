@@ -1,4 +1,4 @@
-//! Warna app: port dari `linux/src/ui.rs` (`Rgb`, `theme_colors`, `stylesheet`) tanpa CSS; grain di `grain.rs`.
+//! Warna app: port dari app GTK lama (`Rgb`, `theme_colors`, `stylesheet`) tanpa CSS; grain di `grain.rs`.
 //! Mode gelap jadi parameter, bukan thread-local seperti di app GTK.
 
 use gpui_kit::{Background, Hsla, Rgba, linear_color_stop, linear_gradient};

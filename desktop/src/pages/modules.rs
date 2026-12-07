@@ -1,5 +1,5 @@
 //! Halaman Modules: tombol New module di toolbar, lalu satu kartu per module berisi jumlah
-//! open dan progress. Port dari `modules` di `linux/src/pages.rs`.
+//! open dan progress. Port dari `modules` di app GTK lama.
 
 use gpui_kit::*;
 use openboard_core::{Module, PinKind, TaskStatus};

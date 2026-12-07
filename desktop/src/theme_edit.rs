@@ -1,5 +1,5 @@
 //! Logika editor tema tanpa GPUI: handle warna di field, preset, wave (kekuatan tema), dan dial
-//! (grain). Port dari `linux/src/pickers.rs` (`theme_editor`, `Draft`) dan `linux/src/ui.rs` (`Hsb`);
+//! (grain). Port dari app GTK lama (`theme_editor`, `Draft`; `Hsb`);
 //! angkanya harus sama dengan app GTK. Widget dan gambarnya di `theme_editor.rs`.
 
 use std::f64::consts::PI;

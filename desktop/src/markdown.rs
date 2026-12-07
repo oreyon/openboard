@@ -1,5 +1,5 @@
 //! Parser Markdown per baris untuk editor notes. Logika murni tanpa GPUI: aturannya sama dengan
-//! `linux/src/markdown.rs`. Bedanya, span memakai byte dan jenis styling memakai `Mark`, bukan nama
+//! app GTK lama. Bedanya, span memakai byte dan jenis styling memakai `Mark`, bukan nama
 //! tag GTK. `display` menghasilkan teks yang tampil (mark tersembunyi dibuang) dan memetakan posisi
 //! dari sumber ke tampilan, supaya caret tetap di tempat yang benar.
 

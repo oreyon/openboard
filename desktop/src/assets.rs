@@ -16,7 +16,7 @@ const APP: &str = "app-icon/";
 
 macro_rules! app_icons {
     ($($name:literal),* $(,)?) => {
-        /// Icon app yang bisa dipilih di Settings, sama dengan `linux/src/assets.rs`.
+        /// Icon app yang bisa dipilih di Settings, sama dengan app GTK lama.
         pub const APP_ICONS: &[(&str, &[u8])] =
             &[$(($name, include_bytes!(concat!("../../site/shared/icons/", $name, ".png")))),*];
     };
@@ -155,7 +155,7 @@ pub fn ui_path(name: &str) -> SharedString {
     format!("{UI}{name}.svg").into()
 }
 
-/// Isi SVG icon UI, disederhanakan dari icon Cairo di `linux/src/ui.rs`.
+/// Isi SVG icon UI, disederhanakan dari icon Cairo di app GTK lama.
 fn ui_icon(name: &str) -> Option<&'static str> {
     Some(match name {
         "home" => r#"<path d="M2.5 7.2 8 2.8l5.5 4.4V13a.6.6 0 0 1-.6.6H10V9.8H6v3.8H3.1a.6.6 0 0 1-.6-.6z"/>"#,

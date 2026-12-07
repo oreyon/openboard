@@ -1,5 +1,5 @@
 //! Menu Filters dan Display di toolbar Work items, port dari `filter_menu` dan `display_menu` di
-//! `linux/src/pages.rs`. Beda dengan GTK: tiap centang berlaku langsung, tidak menunggu popover
+//! app GTK lama. Beda dengan GTK: tiap centang berlaku langsung, tidak menunggu popover
 //! tertutup. Isi popover dibangun dari salinan state di render ini; open state disimpan
 //! `Popover` per id, jadi popover tetap terbuka saat board digambar ulang.
 

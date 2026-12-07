@@ -68,35 +68,41 @@ Updates will install themselves in a later release. Until then, download the new
 [Releases](https://github.com/igorsyrbu/openboard/releases) and replace the app; your data stays
 where it is.
 
-## Linux
+## Windows and Linux
 
-The same Rust core with a GTK 4 window, in `linux/`. Ubuntu 24.04 or later (GTK 4.12 or later).
+The same Rust core with a [GPUI](https://www.gpui.rs) window, in `desktop/`. Windows 10 or later;
+Linux on Wayland or X11 with Vulkan (Ubuntu 24.04 or later).
 
-From a release: download `OpenBoard-linux-x86_64.tar.gz` from the
-[latest release](https://github.com/igorsyrbu/openboard/releases/latest), unpack it, and run
-`./install.sh` in the `OpenBoard` folder.
+From a release: download `OpenBoard-windows-x86_64.zip` or `OpenBoard-linux-x86_64.tar.gz` from the
+[latest release](https://github.com/igorsyrbu/openboard/releases/latest), unpack it, and run the
+installer in the `OpenBoard` folder: `powershell -ExecutionPolicy Bypass -File install.ps1` on
+Windows, `./install.sh` on Linux. Neither needs administrator or root rights.
 
-From the source:
+From the source, with Rust (https://rustup.rs; `desktop/rust-toolchain.toml` picks the version):
 
 ```bash
-sudo apt install build-essential libgtk-4-dev   # and Rust: https://rustup.rs
+# Linux only: the headers GPUI builds against
+sudo apt install build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+  libwayland-dev libxcb1-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libvulkan-dev \
+  libssl-dev libzstd-dev
 git clone https://github.com/igorsyrbu/openboard
 cd openboard
-linux/install.sh
+desktop/install.sh                                          # Linux
+powershell -ExecutionPolicy Bypass -File desktop\install.ps1  # Windows
 ```
 
-That installs `~/.local/bin/openboard`, a desktop entry, and the icon. The Inter font and the app icons
-are inside the binary, so it looks the same on any desktop. `openboard` alone opens the
-app; with arguments it is the agent command (`openboard projects`, `openboard mcp`). The data is
-`~/.local/share/OpenBoard/OpenBoard.sqlite`, with a daily JSON backup in `Backups` beside it.
+On Linux that installs `~/.local/bin/openboard`, a desktop entry, and the icon; `openboard` alone
+opens the app, and with arguments it is the agent command (`openboard projects`, `openboard mcp`).
+On Windows it installs `openboard-app.exe` (the app, with a Start menu shortcut) and `openboard.exe`
+(the agent command) in `%LOCALAPPDATA%\Programs\OpenBoard`. The Inter font and the app icons are
+inside the executable, so it looks the same everywhere. The data is
+`~/.local/share/OpenBoard/OpenBoard.sqlite` on Linux and `%LOCALAPPDATA%\OpenBoard\OpenBoard.sqlite`
+on Windows, with a daily JSON backup in `Backups` beside it.
 
-| The whole app | CPU when idle | Memory when idle | Video memory |
-| --- | --- | --- | --- |
-| 2.2 MB | 0.1% | 69 MB (31 MB of its own) | 0 |
-
-Measured on Ubuntu with an RTX 5060 and the sample data, 20 seconds after launch with a board open.
-It draws on the CPU by default: the GPU renderer cost 206 MB, 46 MB of video memory, and five times
-the idle CPU for the same flat window. `GSK_RENDERER=gl openboard` switches it back.
+It replaces the earlier GTK app and keeps its data and settings; the Windows installer removes the
+GTK files the old app left. One difference: starting it again opens a second window instead of
+raising the first. That is safe, since every window picks up the others' changes within a second.
+Start time, memory, and idle CPU are in [desktop/README.md](desktop/README.md).
 
 Shortcuts use Ctrl where the Mac uses ⌘: Ctrl K search and commands, Ctrl N new work item,
 Ctrl Shift N new project, Ctrl 0 Home, Ctrl S sidebar, Ctrl ] and Ctrl [ move the selected item a

@@ -1,6 +1,6 @@
 //! Editor tema gaya Arc di lapis picker: tombol mode, field titik dengan handle warna, minus dan
 //! plus, preset per halaman, wave (intensity), dan dial (grain). Port tampilan `theme_editor` di
-//! `linux/src/pickers.rs`; logikanya di `theme_edit.rs`. Window langsung menampilkan draft lewat
+//! app GTK lama; logikanya di `theme_edit.rs`. Window langsung menampilkan draft lewat
 //! `Workspace::preview`, dan menutup editor menyimpan.
 //!
 //! Editor adalah Entity sendiri yang dirender `cached`: field menggambar sekitar 600 titik, jadi

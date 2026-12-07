@@ -1,5 +1,5 @@
 //! Editor notes: Markdown yang terformat sambil diketik, seperti Live Preview Obsidian dan
-//! `linux/src/markdown.rs`. Baris tempat caret (saat fokus) tampil utuh dengan mark-nya; baris lain
+//! app GTK lama. Baris tempat caret (saat fokus) tampil utuh dengan mark-nya; baris lain
 //! menyembunyikan mark dan tampil bergaya. Model teks di `Buffer`, parser di `markdown`.
 //!
 //! Elemen menyusun layout sendiri: tiap baris sumber jadi satu `WrappedLine` dari `shape_text`

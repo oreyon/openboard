@@ -1,4 +1,4 @@
-//! Panel task di kanan halaman, sama dengan `linux/src/panel.rs`: tab Details dan History,
+//! Panel task di kanan halaman, sama dengan app GTK lama: tab Details dan History,
 //! crumb, title, dan notes yang tersimpan sendiri.
 //!
 //! Entity field dibuat di awal render (`sync_panel`) karena `select` dan `reload` tidak punya

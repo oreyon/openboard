@@ -1,5 +1,5 @@
 //! Form di atas window: New work item. Form memegang draft sendiri; store baru ditulis saat
-//! Create lewat `Workspace::act`. Port dari `new_task` di `linux/src/dialogs.rs`.
+//! Create lewat `Workspace::act`. Port dari `new_task` di app GTK lama.
 
 use gpui_kit::component::Sizable;
 use gpui_kit::component::input::{Input, InputEvent, InputState};

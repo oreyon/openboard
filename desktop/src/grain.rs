@@ -1,4 +1,4 @@
-//! Grain tema: port `grain_tile` dari `linux/src/ui.rs`. Tile 128 px dengan seed yang sama
+//! Grain tema: port `grain_tile` dari app GTK lama. Tile 128 px dengan seed yang sama
 //! (jadi polanya sama dengan app GTK dan Mac), digambar berulang 64 x 64 px di atas gradient.
 //! Gambarnya dibuat sekali per (gelap, kekuatan) lalu di-cache; render hanya mengulang sprite.
 

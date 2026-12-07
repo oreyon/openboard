@@ -1,5 +1,5 @@
 //! Overview project: Progress (bar, persen, open/done/overdue) dan Lanes (jumlah per lane).
-//! Port dari `overview` di `linux/src/pages.rs`.
+//! Port dari `overview` di app GTK lama.
 
 use gpui_kit::*;
 use openboard_core::{TaskItem, TaskStatus};

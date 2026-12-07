@@ -999,7 +999,7 @@ fn display_menu_saves_settings(cx: &mut TestAppContext) {
 }
 
 /// Isi grup Home yang benar, dihitung langsung dari store dengan aturan app GTK
-/// (`linux/src/pages.rs`, fungsi `home`): `[overdue, due this week, in progress]`.
+/// (app GTK lama, fungsi `home`): `[overdue, due this week, in progress]`.
 fn home_expected(store: &ProjectStore) -> [Vec<String>; 3] {
     let (today, week) = ("2026-11-18", "2026-11-25");
     let mut groups: [Vec<String>; 3] = Default::default();

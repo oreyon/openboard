@@ -1,4 +1,4 @@
-//! Halaman yang tampil dan filter board, port dari `linux/src/main.rs`.
+//! Halaman yang tampil dan filter board, port dari app GTK lama.
 
 use openboard_core::{Priority, TaskItem, TaskKind};
 

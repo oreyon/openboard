@@ -1,5 +1,5 @@
 //! Halaman di samping sidebar: header (project lalu tab), toolbar opsional, lalu isi sesuai
-//! `view`. Port dari `build` dan `shell` di `linux/src/pages.rs`.
+//! `view`. Port dari `build` dan `shell` di app GTK lama.
 
 mod archived;
 mod home;

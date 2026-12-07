@@ -1,5 +1,5 @@
 //! Form "New project" dan "Project settings". Form memegang draft sendiri; store baru ditulis saat
-//! Create atau Save lewat `Workspace::act`. Port dari `edit_project` di `linux/src/dialogs.rs`.
+//! Create atau Save lewat `Workspace::act`. Port dari `edit_project` di app GTK lama.
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;

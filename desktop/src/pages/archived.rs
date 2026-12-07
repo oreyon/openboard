@@ -1,5 +1,5 @@
 //! Halaman Archived: work item yang diarsipkan (`Workspace::archived`), masing-masing dengan
-//! Restore dan Delete. Port dari `archived` di `linux/src/pages.rs`.
+//! Restore dan Delete. Port dari `archived` di app GTK lama.
 
 use gpui_kit::*;
 

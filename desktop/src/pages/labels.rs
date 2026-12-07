@@ -1,5 +1,5 @@
 //! Halaman Labels: tombol New label di toolbar (warna bergiliran dari `TOKENS`), lalu satu
-//! baris per label dengan jumlah work item. Port dari `labels` di `linux/src/pages.rs`.
+//! baris per label dengan jumlah work item. Port dari `labels` di app GTK lama.
 
 use gpui_kit::*;
 use openboard_core::TaskLabel;

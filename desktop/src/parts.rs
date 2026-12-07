@@ -1,5 +1,5 @@
 //! Komponen kecil yang dipakai semua halaman: chip, icon status/type/priority, tile project,
-//! tombol, badge, progress, dan block. Angka jarak dan warna dari `linux/src/style.css`.
+//! tombol, badge, progress, dan block. Angka jarak dan warna dari app GTK lama.
 
 use std::cell::Cell;
 use std::rc::Rc;

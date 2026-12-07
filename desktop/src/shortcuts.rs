@@ -1,4 +1,4 @@
-//! Shortcut window yang tidak butuh dialog, sama dengan `linux/src/main.rs` (key controller
+//! Shortcut window yang tidak butuh dialog, sama dengan app GTK lama (key controller
 //! capture phase). Binding di context root `Workspace`, plus salinan di dalam `Input` supaya
 //! shortcut app menang atas binding field (gpui-base memakai `ctrl-[` dan `ctrl-]`).
 

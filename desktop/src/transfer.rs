@@ -1,4 +1,4 @@
-//! Export, import, dan backup, sama dengan `linux/src/dialogs.rs` dan `linux/src/main.rs`.
+//! Export, import, dan backup, sama dengan app GTK lama.
 
 use std::path::{Path, PathBuf};
 

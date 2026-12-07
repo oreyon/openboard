@@ -1,5 +1,5 @@
 //! Home: sapaan, tanggal, lalu Overdue dan Due this week berdampingan, In progress, dan kartu
-//! project. Port dari `home` di `linux/src/pages.rs`; datanya `Workspace::all_tasks`.
+//! project. Port dari `home` di app GTK lama; datanya `Workspace::all_tasks`.
 
 use gpui_kit::*;
 use openboard_core::{Project, TaskItem, TaskStatus};
