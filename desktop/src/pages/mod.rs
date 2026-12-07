@@ -5,6 +5,7 @@ mod archived;
 mod home;
 mod labels;
 mod list;
+mod menus;
 mod modules;
 mod overview;
 
@@ -76,6 +77,7 @@ fn items_toolbar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Work
             .on_click(cx.listener(|this, _, _, cx| this.show_items(Filter::default(), cx)));
         bar = bar.child(chip);
     }
+    bar = bar.child(menus::filter_menu(workspace, palette, cx)).child(menus::display_menu(workspace, palette, cx));
     for (list, icon, title, id) in [(false, "kanban", "Kanban", "mode-kanban"), (true, "list", "List", "mode-list")] {
         let pill = div()
             .id(id)

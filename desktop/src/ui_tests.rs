@@ -792,3 +792,158 @@ fn drag_with_filter_keeps_order(cx: &mut TestAppContext) {
     let after = cx.update(|cx| lane_order(workspace.read(cx), &lane));
     assert_eq!(after, expected, "urutan lane utuh rusak (label {label})");
 }
+
+/// Card yang terlihat di board, sebagai id task.
+fn visible_cards(window: &Window, workspace: &Workspace) -> Vec<String> {
+    workspace
+        .tasks
+        .iter()
+        .filter(|t| window.try_find(name("card", &t.id)).is_some_and(|c| c.visible()))
+        .map(|t| t.id.clone())
+        .collect()
+}
+
+/// Type yang dipakai sebagian (bukan semua) task, supaya filter benar-benar menyaring.
+fn partial_kind(workspace: &Workspace) -> openboard_core::TaskKind {
+    *crate::parts::KINDS
+        .iter()
+        .find(|k| {
+            let n = workspace.tasks.iter().filter(|t| t.kind == **k).count();
+            n > 0 && n < workspace.tasks.len()
+        })
+        .expect("sample butuh type campuran")
+}
+
+fn kind_slug(kind: openboard_core::TaskKind) -> String {
+    crate::parts::kind_title(kind).to_lowercase().replace(' ', "-")
+}
+
+#[gpui_kit::test]
+fn filter_menu_filters_board(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let kind = cx.update(|cx| partial_kind(workspace.read(cx)));
+    step(cx, handle, |window, cx| window.click("filter-button", cx));
+    step(cx, handle, |window, _| assert!(window.find("filter-list").visible(), "popover Filters tidak terbuka"));
+    step(cx, handle, |window, cx| window.click(name("filter-kind", &kind_slug(kind)), cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).filter.kinds, vec![kind]));
+    step(cx, handle, |window, cx| {
+        let ws = workspace.read(cx);
+        let seen = visible_cards(window, ws);
+        assert!(!seen.is_empty(), "tidak ada card yang lolos filter");
+        for id in &seen {
+            let task = ws.tasks.iter().find(|t| &t.id == id).unwrap();
+            assert_eq!(task.kind, kind, "card {} di luar filter tetap tampil", task.title);
+        }
+        // Popover tetap terbuka setelah board digambar ulang.
+        assert!(window.find("filter-list").visible(), "popover menutup saat board digambar ulang");
+    });
+
+    // Label: hanya card dengan label itu.
+    let label = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.labels.iter().find(|l| ws.tasks.iter().any(|t| t.label_ids.contains(&l.id))).unwrap().id.clone()
+    });
+    step(cx, handle, |window, cx| window.click(name("filter-kind", &kind_slug(kind)), cx));
+    step(cx, handle, |window, cx| window.click(name("filter-label", &label), cx));
+    step(cx, handle, |window, cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.filter.labels, vec![label.clone()]);
+        assert!(ws.filter.kinds.is_empty());
+        let seen = visible_cards(window, ws);
+        assert!(!seen.is_empty());
+        for id in &seen {
+            assert!(ws.tasks.iter().find(|t| &t.id == id).unwrap().label_ids.contains(&label));
+        }
+    });
+
+    // Module: pilihan satu, Any melepasnya.
+    let module = cx.update(|cx| workspace.read(cx).modules[0].id.clone());
+    step(cx, handle, |window, cx| window.click(name("filter-module", &module), cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).filter.module.as_ref(), Some(&module)));
+    step(cx, handle, |window, cx| window.click("filter-module-any", cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).filter.module, None));
+}
+
+#[gpui_kit::test]
+fn filter_clear_shows_all(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let all = step(cx, handle, |window, cx| visible_cards(window, workspace.read(cx)).len());
+    let kind = cx.update(|cx| partial_kind(workspace.read(cx)));
+    step(cx, handle, |window, cx| window.click("filter-button", cx));
+    step(cx, handle, |window, cx| window.click(name("filter-kind", &kind_slug(kind)), cx));
+    step(cx, handle, |window, cx| window.click("filter-priority-high", cx));
+    let fewer = step(cx, handle, |window, cx| visible_cards(window, workspace.read(cx)).len());
+    assert!(fewer < all, "filter tidak menyaring: {fewer} dari {all}");
+    step(cx, handle, |window, cx| window.click("filter-clear", cx));
+    cx.update(|cx| assert!(!workspace.read(cx).filter.active()));
+    let after = step(cx, handle, |window, cx| {
+        assert!(window.find("filter-list").visible(), "popover menutup setelah Clear");
+        visible_cards(window, workspace.read(cx)).len()
+    });
+    assert_eq!(after, all);
+}
+
+#[gpui_kit::test]
+fn filter_resets_on_tab_change(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let kind = cx.update(|cx| partial_kind(workspace.read(cx)));
+    step(cx, handle, |window, cx| window.click("filter-button", cx));
+    step(cx, handle, |window, cx| window.click(name("filter-kind", &kind_slug(kind)), cx));
+    cx.update(|cx| assert!(workspace.read(cx).filter.active()));
+    step(cx, handle, |window, cx| window.click("nav-overview", cx));
+    cx.update(|cx| assert!(!workspace.read(cx).filter.active(), "filter tidak direset saat pindah tab"));
+    step(cx, handle, |window, cx| window.click("nav-items", cx));
+    step(cx, handle, |window, cx| {
+        let ws = workspace.read(cx);
+        assert!(!ws.filter.active());
+        let hidden = ws
+            .tasks
+            .iter()
+            .filter(|t| t.kind != kind)
+            .any(|t| window.try_find(name("card", &t.id)).is_some_and(|c| c.visible()));
+        assert!(hidden, "card type lain belum tampil lagi");
+    });
+}
+
+#[gpui_kit::test]
+fn display_menu_saves_settings(cx: &mut TestAppContext) {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let folder = std::env::temp_dir().join(format!("openboard-desktop-display-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("store.sqlite").to_string_lossy().to_string();
+    let store = ProjectStore::open(path.clone()).expect("store file");
+    store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    let opts = Options { settings_path: crate::settings::Settings::path_for(&path), ..options() };
+    let (handle, workspace) = open_with(cx, store, opts, 3000.0, 1000.0);
+    let backlog =
+        cx.update(|cx| workspace.read(cx).lanes.iter().find(|l| l.status == TaskStatus::Backlog).unwrap().id.clone());
+    let card = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.tasks.iter().find(|t| t.lane_id != backlog).unwrap().id.clone()
+    });
+    let height =
+        |cx: &mut TestAppContext| step(cx, handle, |window, _| window.find(name("card", &card)).bounds().size.height);
+    let tall = height(cx);
+    step(cx, handle, |window, _| assert!(window.find(name("lane", &backlog)).visible()));
+
+    step(cx, handle, |window, cx| window.click("display-button", cx));
+    step(cx, handle, |window, _| assert!(window.find("display-list").visible(), "popover Display tidak terbuka"));
+    step(cx, handle, |window, cx| window.click("display-backlog", cx));
+    step(cx, handle, |window, cx| window.click("display-compact", cx));
+    step(cx, handle, |window, cx| window.click("display-solid", cx));
+    step(cx, handle, |window, cx| window.click("display-id", cx));
+    step(cx, handle, |window, cx| window.click("display-done-7", cx));
+    step(cx, handle, |window, _| {
+        assert!(window.try_find(name("lane", &backlog)).is_none_or(|l| !l.visible()), "kolom Backlog masih tampil");
+        assert!(window.find("display-list").visible(), "popover menutup saat board digambar ulang");
+    });
+    assert!(height(cx) < tall, "card Compact tidak lebih pendek");
+
+    let text = std::fs::read_to_string(folder.join("settings")).expect("file settings ditulis");
+    let saved = crate::settings::Settings::parse(&text);
+    drop(workspace);
+    let _ = std::fs::remove_dir_all(&folder);
+    assert!(!saved.backlog && saved.dense && saved.solid);
+    assert_eq!(saved.show, [false, true, true, true, true]);
+    assert_eq!(saved.done, 7);
+}

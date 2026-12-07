@@ -299,6 +299,24 @@ impl Workspace {
         }
     }
 
+    /// Filter dari menu Filters: berlaku langsung, tidak disimpan.
+    pub fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        if self.filter != filter {
+            self.filter = filter;
+            cx.notify();
+        }
+    }
+
+    /// Ubah settings tampilan (menu Display), simpan, dan gambar ulang.
+    pub fn set_display(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
+        let before = self.settings.clone();
+        change(&mut self.settings);
+        if self.settings != before {
+            self.save_settings();
+            cx.notify();
+        }
+    }
+
     pub fn set_list(&mut self, list: bool, cx: &mut Context<Self>) {
         self.list = list;
         self.settings.list = list;
