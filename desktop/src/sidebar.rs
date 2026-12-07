@@ -1,6 +1,5 @@
 //! Sidebar: satu project sekaligus, tab-nya, Pinned, Modules, Labels, lalu dot project di bawah.
-//! Port dari `linux/src/sidebar.rs`. Tombol Search menyusul di F4
-//! bersama dialognya, supaya tidak ada tombol mati.
+//! Port dari `linux/src/sidebar.rs`.
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
@@ -229,6 +228,18 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
             )
             .mt(px(10.0))
             .on_click(cx.listener(|this, _, window, cx| this.new_item(None, window, cx)))
+            .test_support(),
+        )
+        .child(
+            row(
+                "side-search".into(),
+                parts::icon("search", 16.0, fg.rgba()).into_any_element(),
+                "Search".to_string(),
+                Some("Ctrl K".to_string()),
+                fg,
+                false,
+            )
+            .on_click(cx.listener(|this, _, window, cx| this.open_palette(window, cx)))
             .test_support(),
         )
         .child(list.mt(px(10.0)))

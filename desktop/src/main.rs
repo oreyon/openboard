@@ -19,6 +19,7 @@ mod markdown;
 mod menu;
 mod notes;
 mod pages;
+mod palette;
 mod panel;
 mod parts;
 mod pickers;
@@ -78,6 +79,7 @@ fn main() -> ExitCode {
             panel::init(cx);
             pickers::init(cx);
             notes::init(cx);
+            palette::init(cx);
             // Setelah `gpui_kit::init`: binding di dalam Input harus didaftarkan belakangan.
             shortcuts::init(cx);
             let family = load_font(cx);

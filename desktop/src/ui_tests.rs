@@ -16,7 +16,9 @@ use jiff::Timestamp;
 use jiff::civil::date;
 use jiff::tz::TimeZone;
 
+use crate::dialogs::Dialog;
 use crate::env::{Appearance, Options};
+use crate::state::Filter;
 use crate::workspace::Workspace;
 
 const SAMPLE: &str = include_str!("../../samples/sample-data.json");
@@ -48,6 +50,7 @@ fn open_with(
     cx.update(crate::panel::init);
     cx.update(crate::pickers::init);
     cx.update(crate::notes::init);
+    cx.update(crate::palette::init);
     cx.update(crate::shortcuts::init);
     let (window, workspace) = cx.update(|cx| {
         let bounds = Bounds { origin: Point::default(), size: size(px(width), px(height)) };
@@ -3178,4 +3181,145 @@ fn settings_restores_archived_project(cx: &mut TestAppContext) {
         assert!(window.find("settings-appearance").visible(), "Settings tertutup");
     });
     assert!(cx.update(|cx| workspace.read(cx).projects.iter().any(|p| p.id == id)));
+}
+
+/// Dibaca dari state palette yang terbuka: judul dan keterangan tiap baris, lalu index terpilih.
+fn palette_state(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Option<(Vec<(String, String)>, usize)> {
+    cx.update(|cx| match &workspace.read(cx).dialog {
+        Some(Dialog::Palette(state)) => {
+            let rows = state.rows.iter().map(|r| (r.title.to_string(), r.trailing.to_string())).collect();
+            Some((rows, state.selected))
+        }
+        _ => None,
+    })
+}
+
+/// Buka Ctrl K dan ketik `query`; hasilnya baru terisi setelah step ini selesai.
+fn search_palette(cx: &mut TestAppContext, handle: AnyWindowHandle, query: &str) {
+    step(cx, handle, |window, cx| window.press("ctrl-k", cx));
+    step(cx, handle, |window, cx| {
+        assert!(window.find("palette-input").visible(), "palette tidak terbuka");
+        window.input(query, cx);
+    });
+}
+
+#[gpui_kit::test]
+fn palette_finds_work_items(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    // Task dari project lain, supaya terbukti pencarian lintas project.
+    let (task, key) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let project = ws.projects.iter().find(|p| p.id != ws.pid).expect("sample butuh dua project");
+        let task = ws.store.tasks(project.id.clone()).unwrap().remove(0);
+        let key = format!("{}-{}", project.key, task.number);
+        (task, key)
+    });
+    search_palette(cx, handle, &task.title);
+    let (rows, selected) = palette_state(&workspace, cx).expect("palette tertutup");
+    assert_eq!(selected, 0);
+    let at = rows.iter().position(|r| r == &(task.title.clone(), key.clone())).expect("task tidak ditemukan");
+    step(cx, handle, |window, cx| window.click(name("palette-row", &at.to_string()), cx));
+    assert!(palette_state(&workspace, cx).is_none(), "palette tidak tertutup");
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.pid, task.project_id);
+        assert_eq!(ws.selected.as_ref(), Some(&task.id));
+    });
+}
+
+#[gpui_kit::test]
+fn palette_finds_project_and_module(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (project, module) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.projects
+            .iter()
+            .find_map(|p| ws.store.modules(p.id.clone()).unwrap().into_iter().next().map(|m| (p.clone(), m)))
+            .expect("sample butuh project yang punya module")
+    });
+    // Mulai dari project lain, supaya perpindahannya terbukti.
+    let start = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            workspace.update(cx, |ws, cx| {
+                let other = ws.projects.iter().find(|p| p.id != project.id).expect("butuh dua project").id.clone();
+                ws.open_project(other, cx);
+            })
+        })
+    };
+    start(cx);
+
+    search_palette(cx, handle, &project.name);
+    let (rows, _) = palette_state(&workspace, cx).unwrap();
+    assert_eq!(rows[0], (project.name.clone(), "Project".to_string()));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert!(palette_state(&workspace, cx).is_none());
+    assert_eq!(cx.update(|cx| workspace.read(cx).pid.clone()), project.id);
+
+    start(cx);
+    search_palette(cx, handle, &module.name);
+    let (rows, _) = palette_state(&workspace, cx).unwrap();
+    let at = rows.iter().position(|r| r == &(module.name.clone(), "Module".to_string())).expect("module hilang");
+    step(cx, handle, |window, cx| window.click(name("palette-row", &at.to_string()), cx));
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert!(ws.dialog.is_none());
+        assert_eq!(ws.pid, project.id);
+        assert!(ws.filter == Filter::module(&module.id), "filter module tidak aktif");
+    });
+}
+
+#[gpui_kit::test]
+fn palette_runs_command(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, cx| window.click("side-search", cx));
+    let (rows, _) = palette_state(&workspace, cx).expect("baris Search tidak membuka palette");
+    assert_eq!(rows.len(), 9, "query kosong menampilkan semua command");
+    assert_eq!(rows[0], ("New work item".to_string(), "Ctrl N".to_string()));
+    step(cx, handle, |window, cx| window.input("settings", cx));
+    let (rows, _) = palette_state(&workspace, cx).unwrap();
+    // Work item yang memuat kata ini tampil di atas command.
+    let at = rows.iter().position(|r| r == &("Settings".to_string(), "Ctrl ,".to_string())).expect("command hilang");
+    for _ in 0..at {
+        step(cx, handle, |window, cx| window.press("down", cx));
+    }
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    // Aksi membuka dialog lain, jadi palette harus sudah tertutup sebelum aksinya jalan.
+    assert!(cx.update(|cx| matches!(workspace.read(cx).dialog, Some(Dialog::Settings { .. }))));
+}
+
+#[gpui_kit::test]
+fn palette_keyboard_moves_selection(cx: &mut TestAppContext) {
+    // Window pendek: baris terakhir harus digulir supaya terlihat.
+    let (handle, workspace) = open_sized(cx, 1200.0, 420.0);
+    let selected = |cx: &mut TestAppContext| palette_state(&workspace, cx).unwrap().1;
+    step(cx, handle, |window, cx| window.press("ctrl-k", cx));
+    step(cx, handle, |window, cx| window.press("up", cx));
+    assert_eq!(selected(cx), 0);
+    for _ in 0..12 {
+        step(cx, handle, |window, cx| window.press("down", cx));
+    }
+    assert_eq!(selected(cx), 8, "pilihan berhenti di baris terakhir");
+    step(cx, handle, |window, _| assert!(window.find("palette-row-8").visible(), "baris terpilih tidak terlihat"));
+    step(cx, handle, |window, cx| window.press("up", cx));
+    assert_eq!(selected(cx), 7);
+    // Fokus tetap di field: ketikan masih masuk dan pilihan kembali ke awal.
+    step(cx, handle, |window, cx| window.input("show as", cx));
+    assert_eq!(selected(cx), 0);
+    step(cx, handle, |window, cx| window.press("down", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert!(cx.update(|cx| workspace.read(cx).list), "Show as List tidak jalan");
+}
+
+#[gpui_kit::test]
+fn palette_escape_closes(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let pid = cx.update(|cx| workspace.read(cx).pid.clone());
+    step(cx, handle, |window, cx| window.press("ctrl-k", cx));
+    assert!(palette_state(&workspace, cx).is_some());
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(palette_state(&workspace, cx).is_none(), "Escape tidak menutup palette");
+    // Fokus kembali ke window: shortcut langsung jalan lagi.
+    step(cx, handle, |window, cx| window.press("ctrl-k", cx));
+    assert!(palette_state(&workspace, cx).is_some());
+    assert_eq!(cx.update(|cx| workspace.read(cx).pid.clone()), pid);
 }

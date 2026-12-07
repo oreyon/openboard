@@ -160,6 +160,7 @@ fn ui_icon(name: &str) -> Option<&'static str> {
         "kind-improvement" => r#"<circle cx="8" cy="8" r="6"/><path d="M8 11V5M5.5 7.5 8 5l2.5 2.5"/>"#,
         "plus" => r#"<path d="M8 3v10M3 8h10"/>"#,
         "minus" => r#"<path d="M3 8h10"/>"#,
+        "search" => r#"<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/>"#,
         "compose" => r#"<path d="M7.5 3H3v10h10V8.5M7 9l6-6"/>"#,
         "dots" => {
             r##"<g fill="#000" stroke="none"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></g>"##
@@ -189,7 +190,7 @@ fn ui_icon(name: &str) -> Option<&'static str> {
 
 /// Semua nama icon UI; dipakai test supaya tiap nama punya SVG.
 #[cfg(test)]
-pub const UI_ICONS: [&str; 26] = [
+pub const UI_ICONS: [&str; 27] = [
     "gear",
     "home",
     "grid",
@@ -216,6 +217,7 @@ pub const UI_ICONS: [&str; 26] = [
     "half",
     "minus",
     "back",
+    "search",
 ];
 
 #[cfg(test)]

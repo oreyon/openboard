@@ -10,6 +10,7 @@ use gpui_kit::*;
 use openboard_core::Project;
 
 use crate::forms::{self, TaskForm};
+use crate::palette::{self, PaletteState};
 use crate::parts;
 use crate::project_form::{self, ProjectForm};
 use crate::settings_dialog;
@@ -67,6 +68,8 @@ pub enum Dialog {
         archived: Vec<Project>,
         focus: FocusHandle,
     },
+    /// Ctrl K.
+    Palette(Box<PaletteState>),
 }
 
 impl Dialog {
@@ -79,6 +82,7 @@ impl Dialog {
             }
             Dialog::NewTask(form) => form.title.read(cx).focus_handle(cx),
             Dialog::Project(form) => form.name.read(cx).focus_handle(cx),
+            Dialog::Palette(state) => state.input.read(cx).focus_handle(cx),
         }
     }
 }
@@ -240,6 +244,10 @@ impl Workspace {
                 self.submit_project_form(cx);
                 return;
             }
+            Some(Dialog::Palette(_)) => {
+                self.run_palette(window, cx);
+                return;
+            }
             // Semua pilihan langsung berlaku; tidak ada yang disubmit.
             Some(Dialog::Settings { .. }) | None => return,
         }
@@ -334,6 +342,12 @@ pub fn overlays(
                 .child(div().flex().justify_end().mt_4().child(close));
             out.push(backdrop("dialog-backdrop", panel(palette, 440.0, body)).into_any_element());
         }
+        Some(Dialog::Palette(state)) => {
+            let body = palette::palette_body(workspace, state, palette, viewport, cx);
+            // Menempel di atas, bukan di tengah, supaya field diam saat jumlah hasil berubah.
+            let top = shade("dialog-backdrop").items_start().pt(px(80.0)).child(panel(palette, 560.0, body));
+            out.push(top.test_support().into_any_element());
+        }
         None => {}
     }
     out.extend(crate::pickers::overlay(workspace, palette, viewport, cx));
@@ -397,15 +411,9 @@ fn panel(palette: &Palette, width: f32, body: Stateful<Div>) -> Div {
 
 /// Latar redup selebar window; menelan klik dan scroll supaya halaman di belakang diam.
 fn backdrop(id: &'static str, panel: Div) -> impl IntoElement {
-    div()
-        .id(id)
-        .absolute()
-        .inset_0()
-        .occlude()
-        .flex()
-        .items_center()
-        .justify_center()
-        .bg(Rgb::gray(0.0).alpha(0.3))
-        .child(panel)
-        .test_support()
+    shade(id).items_center().child(panel).test_support()
+}
+
+fn shade(id: &'static str) -> Stateful<Div> {
+    div().id(id).absolute().inset_0().occlude().flex().justify_center().bg(Rgb::gray(0.0).alpha(0.3))
 }
