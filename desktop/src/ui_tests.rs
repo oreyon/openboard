@@ -43,6 +43,7 @@ fn open_with(
     height: f32,
 ) -> (AnyWindowHandle, Entity<Workspace>) {
     cx.update(gpui_kit::init);
+    cx.update(crate::dialogs::init);
     cx.update(|cx| {
         let bounds = Bounds { origin: Point::default(), size: size(px(width), px(height)) };
         let window_options =
@@ -372,4 +373,103 @@ fn component_theme_follows_appearance(cx: &mut TestAppContext) {
     assert_eq!(primary, pink);
     step(cx, handle, |window, cx| workspace.update(cx, |w, cx| w.set_appearance(1, window, cx)));
     assert!(!component_dark(cx));
+}
+
+#[gpui_kit::test]
+fn prompt_returns_text(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let got: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+    let open_prompt = |cx: &mut TestAppContext| {
+        let got = got.clone();
+        step(cx, handle, |window, cx| {
+            workspace.update(cx, |w, cx| {
+                w.prompt("Rename", "Old name", move |_, text, _, _| got.borrow_mut().push(text), window, cx)
+            })
+        });
+    };
+
+    // Teks awal terpilih, jadi ketikan menggantinya; hasil di-trim.
+    open_prompt(cx);
+    step(cx, handle, |window, cx| {
+        assert!(window.find("dialog-input").visible());
+        window.input("  Nama baru 👋  ", cx);
+        window.press("enter", cx);
+    });
+    assert_eq!(*got.borrow(), ["Nama baru 👋"]);
+    cx.update(|cx| assert!(workspace.read(cx).dialog.is_none()));
+    step(cx, handle, |window, _| assert!(window.try_find("dialog").is_none()));
+
+    // Kosong menutup tanpa menyimpan.
+    open_prompt(cx);
+    step(cx, handle, |window, cx| {
+        window.input("   ", cx);
+        window.press("enter", cx);
+    });
+    assert_eq!(got.borrow().len(), 1);
+    cx.update(|cx| assert!(workspace.read(cx).dialog.is_none()));
+
+    // Escape dan Cancel juga tidak menyimpan; OK menyimpan.
+    open_prompt(cx);
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    cx.update(|cx| assert!(workspace.read(cx).dialog.is_none(), "Escape tidak menutup prompt"));
+    open_prompt(cx);
+    step(cx, handle, |window, cx| window.click("dialog-cancel", cx));
+    open_prompt(cx);
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    assert_eq!(*got.borrow(), ["Nama baru 👋", "Old name"]);
+}
+
+#[gpui_kit::test]
+fn confirm_runs_only_on_confirm(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let count = std::rc::Rc::new(std::cell::Cell::new(0));
+    let open_confirm = |cx: &mut TestAppContext| {
+        let count = count.clone();
+        step(cx, handle, |window, cx| {
+            workspace.update(cx, |w, cx| {
+                w.confirm(
+                    "Delete this label?",
+                    "It comes off every work item.",
+                    "Delete",
+                    move |_, _, _| count.set(count.get() + 1),
+                    window,
+                    cx,
+                )
+            })
+        });
+    };
+    let closed = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).dialog.is_none());
+
+    open_confirm(cx);
+    step(cx, handle, |window, cx| window.click("dialog-cancel", cx));
+    assert!(closed(cx));
+    open_confirm(cx);
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(closed(cx), "Escape tidak menutup konfirmasi");
+    open_confirm(cx);
+    // Klik di latar tidak menjalankan apa pun dan tidak menembus ke halaman.
+    step(cx, handle, |window, cx| window.click("dialog-backdrop", cx));
+    assert_eq!(count.get(), 0);
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    assert_eq!(count.get(), 1);
+    assert!(closed(cx));
+}
+
+#[gpui_kit::test]
+fn store_error_is_shown(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |_, cx| {
+        workspace.update(cx, |w, cx| {
+            let result = w.store.create_task("lane-yang-tidak-ada".into(), "x".into(), false);
+            assert!(w.act(result, cx).is_none());
+        })
+    });
+    let message = cx.update(|cx| workspace.read(cx).error.clone()).expect("error tersimpan");
+    assert!(!message.is_empty());
+    step(cx, handle, |window, cx| {
+        assert!(window.find("error").visible());
+        window.click("error-ok", cx);
+    });
+    cx.update(|cx| assert!(workspace.read(cx).error.is_none()));
+    step(cx, handle, |window, _| assert!(window.try_find("error").is_none()));
 }

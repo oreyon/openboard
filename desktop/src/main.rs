@@ -5,6 +5,7 @@
 mod assets;
 mod board;
 mod dates;
+mod dialogs;
 mod env;
 mod parts;
 mod settings;
@@ -52,6 +53,7 @@ fn main() -> ExitCode {
     gpui_kit::application().with_assets(assets::AppAssets::new()).with_quit_mode(QuitMode::LastWindowClosed).run(
         move |cx| {
             gpui_kit::init(cx);
+            dialogs::init(cx);
             let family = load_font(cx);
             Theme::update(cx, |theme| theme.font_family = family.clone());
 

@@ -16,6 +16,7 @@ use openboard_core::{CoreError, Lane, Module, Pin, PinKind, Project, ProjectStor
 use crate::assets;
 use crate::board;
 use crate::dates::Clock;
+use crate::dialogs::{self, Dialog};
 use crate::env::{self, Appearance, Options};
 use crate::parts;
 use crate::settings::Settings;
@@ -45,8 +46,10 @@ pub struct Workspace {
     pub pins: Vec<Pin>,
     pub settings: Settings,
     settings_path: Option<PathBuf>,
-    /// Pesan error store terakhir; F2.2 menampilkannya.
+    /// Pesan error store terakhir; tampil sebagai dialog sampai ditutup.
     pub error: Option<String>,
+    /// Prompt atau konfirmasi yang sedang terbuka.
+    pub dialog: Option<Dialog>,
     pub clock: Clock,
     /// `PRAGMA data_version` saat terakhir reload; berubah hanya bila koneksi lain menulis.
     version: i64,
@@ -116,6 +119,7 @@ impl Workspace {
             settings,
             settings_path: options.settings_path,
             error: None,
+            dialog: None,
             clock: Clock::new(options.today),
             version: 0,
             appearance,
@@ -544,7 +548,9 @@ impl Render for Workspace {
             .font_family(self.font_family.clone())
             .text_size(px(13.0))
             .bg(palette.window_background())
+            .relative()
             .child(sidebar)
             .child(page)
+            .children(dialogs::overlays(self, &palette, cx))
     }
 }
