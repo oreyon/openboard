@@ -1,0 +1,2 @@
+# Scripts run by sh must keep LF, also in a Windows checkout with core.autocrlf.
+*.sh text eol=lf
