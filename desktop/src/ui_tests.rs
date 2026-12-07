@@ -1424,3 +1424,200 @@ fn panel_compact_escape(cx: &mut TestAppContext) {
     step(cx, handle, |window, _| assert!(window.try_find("task-panel").is_none()));
     assert!(sidebar_shown(cx), "sidebar tidak kembali");
 }
+
+// ---- Panel task: properti dan History (F3.2) ----
+
+/// Klik card pertama di lane pertama dan kembalikan id-nya.
+fn open_first_card(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) -> String {
+    let (card, _) = two_cards(workspace, cx);
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    assert_eq!(panel_open(workspace, cx), Some(card.clone()));
+    card
+}
+
+fn history_len(workspace: &Entity<Workspace>, cx: &mut TestAppContext, id: &str) -> usize {
+    cx.update(|cx| workspace.read(cx).store.task_history(id.to_string()).unwrap().len())
+}
+
+#[gpui_kit::test]
+fn panel_sets_lane_kind_priority(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let card = open_first_card(cx, handle, &workspace);
+    step(cx, handle, |window, _| {
+        for id in ["panel-status", "panel-kind", "panel-priority", "panel-labels", "panel-module"] {
+            assert!(window.find(id).visible(), "{id} tidak terlihat");
+        }
+    });
+
+    // Status: lane kedua, masuk di akhir lane itu.
+    let lane = cx.update(|cx| workspace.read(cx).lanes[1].id.clone());
+    pick(cx, handle, "panel-status".into(), 2);
+    let task = stored_task(&workspace, cx, &card).unwrap();
+    assert_eq!(task.lane_id, lane);
+    assert_eq!(
+        cx.update(|cx| workspace.read(cx).tasks.iter().rfind(|t| t.lane_id == lane).map(|t| t.id.clone())),
+        Some(card.clone())
+    );
+
+    // Type yang beda dari sekarang.
+    let at = crate::parts::KINDS.iter().position(|k| *k != task.kind).unwrap();
+    pick(cx, handle, "panel-kind".into(), at + 1);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().kind, crate::parts::KINDS[at]);
+
+    // Priority yang beda dari sekarang.
+    let at = crate::parts::PRIOS.iter().position(|p| *p != task.priority).unwrap();
+    pick(cx, handle, "panel-priority".into(), at + 1);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().priority, crate::parts::PRIOS[at]);
+
+    // Nilai yang sama tidak menulis apa pun.
+    let before = history_len(&workspace, cx, &card);
+    pick(cx, handle, "panel-priority".into(), at + 1);
+    pick(cx, handle, "panel-status".into(), 2);
+    assert_eq!(history_len(&workspace, cx, &card), before);
+    assert_eq!(panel_open(&workspace, cx), Some(card));
+}
+
+#[gpui_kit::test]
+fn panel_sets_labels(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let card = open_first_card(cx, handle, &workspace);
+    let before = stored_task(&workspace, cx, &card).unwrap().label_ids;
+    let labels: Vec<String> = cx.update(|cx| workspace.read(cx).labels.iter().map(|l| l.id.clone()).collect());
+    let add: Vec<String> = labels.iter().filter(|l| !before.contains(l)).take(2).cloned().collect();
+    assert_eq!(add.len(), 2, "sample butuh dua label yang belum terpasang");
+
+    step(cx, handle, |window, cx| window.click("panel-labels", cx));
+    step(cx, handle, |window, _| assert!(window.find("panel-labels-list").visible(), "popover Labels tidak terbuka"));
+    for label in &add {
+        step(cx, handle, |window, cx| window.click(name("panel-label", label), cx));
+    }
+    // Belum tersimpan selama popover terbuka.
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().label_ids, before);
+    let changes = history_len(&workspace, cx, &card);
+
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("panel-labels-list").is_none(), "popover tidak tertutup"));
+    let mut saved = stored_task(&workspace, cx, &card).unwrap().label_ids;
+    let mut expected = before.clone();
+    expected.extend(add.iter().cloned());
+    saved.sort();
+    expected.sort();
+    assert_eq!(saved, expected);
+    assert_eq!(history_len(&workspace, cx, &card), changes + 1, "label tersimpan lebih dari sekali");
+    assert_eq!(panel_open(&workspace, cx), Some(card.clone()), "Escape popover ikut menutup panel");
+
+    // Centang lalu lepas lagi: tidak ada tulisan.
+    step(cx, handle, |window, cx| window.click("panel-labels", cx));
+    step(cx, handle, |window, cx| window.click(name("panel-label", &add[0]), cx));
+    step(cx, handle, |window, cx| window.click(name("panel-label", &add[0]), cx));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert_eq!(history_len(&workspace, cx, &card), changes + 1);
+
+    // Escape berikutnya menutup panel: fokus kembali ke root.
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert_eq!(panel_open(&workspace, cx), None);
+}
+
+fn due_state(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Entity<gpui_kit::component::input::InputState> {
+    cx.update(|cx| workspace.read(cx).panel.as_ref().expect("panel terbuka").due.clone())
+}
+
+fn type_due(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>, text: &str) {
+    let due = due_state(workspace, cx);
+    step(cx, handle, |window, cx| {
+        due.update(cx, |state, cx| {
+            state.focus(window, cx);
+            state.select_all(window, cx);
+        })
+    });
+    if text.is_empty() {
+        step(cx, handle, |window, cx| window.press("backspace", cx));
+    } else {
+        step(cx, handle, |window, cx| window.input(text, cx));
+    }
+}
+
+#[gpui_kit::test]
+fn panel_sets_due_date(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let card = open_first_card(cx, handle, &workspace);
+    step(cx, handle, |window, _| assert!(window.find("panel-due").visible()));
+    let due = due_state(&workspace, cx);
+    let error = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).error.clone());
+
+    // Enter menyimpan.
+    type_due(cx, handle, &workspace, "2026-12-24");
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().due_date.as_deref(), Some("2026-12-24"));
+
+    // Blur menyimpan.
+    type_due(cx, handle, &workspace, "2026-12-25");
+    blur(cx, handle, &workspace);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().due_date.as_deref(), Some("2026-12-25"));
+
+    // Tanggal salah: error dari core, field kembali ke nilai tersimpan.
+    type_due(cx, handle, &workspace, "2026-02-30");
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert!(error(cx).is_some(), "tanggal salah tidak menampilkan error");
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().due_date.as_deref(), Some("2026-12-25"));
+    assert_eq!(cx.update(|cx| due.read(cx).value().to_string()), "2026-12-25");
+    step(cx, handle, |window, cx| window.click("error-ok", cx));
+    assert!(error(cx).is_none());
+    // Fokus lalu blur tanpa mengetik: error tidak muncul lagi.
+    step(cx, handle, |window, cx| due.update(cx, |state, cx| state.focus(window, cx)));
+    blur(cx, handle, &workspace);
+    assert!(error(cx).is_none(), "blur mengulang error");
+
+    // Kosong berarti tanpa due date.
+    type_due(cx, handle, &workspace, "");
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().due_date, None);
+
+    // Task lain dibuka: due date yang diketik ikut tersimpan.
+    type_due(cx, handle, &workspace, "2027-01-02");
+    let (_, other) = two_cards(&workspace, cx);
+    step(cx, handle, |window, cx| window.click(name("card", &other), cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().due_date.as_deref(), Some("2027-01-02"));
+}
+
+#[gpui_kit::test]
+fn panel_sets_module(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let card = open_first_card(cx, handle, &workspace);
+    let modules: Vec<String> = cx.update(|cx| workspace.read(cx).modules.iter().map(|m| m.id.clone()).collect());
+    assert!(modules.len() >= 2, "sample butuh dua module");
+    let current = stored_task(&workspace, cx, &card).unwrap().module_id;
+    let at = modules.iter().position(|m| Some(m) != current.as_ref()).unwrap();
+
+    pick(cx, handle, "panel-module".into(), at + 2);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().module_id.as_ref(), Some(&modules[at]));
+
+    pick(cx, handle, "panel-module".into(), 1);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().module_id, None);
+
+    // "None" lagi tidak menulis apa pun.
+    let before = history_len(&workspace, cx, &card);
+    pick(cx, handle, "panel-module".into(), 1);
+    assert_eq!(history_len(&workspace, cx, &card), before);
+}
+
+#[gpui_kit::test]
+fn panel_shows_history(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let card = open_first_card(cx, handle, &workspace);
+    let task = stored_task(&workspace, cx, &card).unwrap();
+    let at = crate::parts::PRIOS.iter().position(|p| *p != task.priority).unwrap();
+    pick(cx, handle, "panel-priority".into(), at + 1);
+
+    step(cx, handle, |window, cx| window.click("panel-history", cx));
+    step(cx, handle, |window, _| {
+        assert!(window.find("panel-history-list").visible());
+        assert!(window.find("panel-change-0").visible());
+    });
+    let stored = cx.update(|cx| workspace.read(cx).store.task_history(card.clone()).unwrap());
+    assert_eq!(stored[0].field, "priority");
+    assert_eq!(stored[0].new_value, crate::parts::prio_title(crate::parts::PRIOS[at]));
+    let shown = cx.update(|cx| workspace.read(cx).history.clone());
+    assert_eq!(shown.first().map(|c| c.field.as_str()), Some("priority"));
+    assert_eq!(shown.len(), stored.len());
+}

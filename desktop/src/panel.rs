@@ -8,15 +8,23 @@
 
 use std::time::Duration;
 
+use gpui_kit::component::Icon;
+use gpui_kit::component::Sizable;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::menu::DropdownMenu;
+use gpui_kit::component::popover::Popover;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use openboard_core::TaskItem;
+use openboard_core::{TaskChange, TaskItem};
 
+use crate::assets;
 use crate::dates;
+use crate::menu::{self, MenuItem};
 use crate::parts;
-use crate::theme::Palette;
+use crate::theme::{Palette, Rgb};
 use crate::workspace::Workspace;
 
 actions!(panel, [ClosePanel]);
@@ -37,12 +45,18 @@ pub struct TaskPanel {
     pub task_id: String,
     pub title: Entity<InputState>,
     pub notes: Entity<TextareaState>,
-    /// Title dan notes di store saat terakhir dimuat atau disimpan.
+    /// Due date sebagai teks `YYYY-MM-DD`; kosong berarti tanpa due date.
+    pub due: Entity<InputState>,
+    /// Title, notes, dan due date di store saat terakhir dimuat atau disimpan.
     title_seen: String,
     notes_seen: String,
+    due_seen: String,
     /// `value()` field tepat setelah diisi; beda berarti user mengubahnya.
     title_loaded: SharedString,
     notes_loaded: SharedString,
+    due_loaded: SharedString,
+    /// Label yang dicentang selama popover Labels terbuka; disimpan sekali saat popover tertutup.
+    labels_draft: Option<Vec<String>>,
     _subscriptions: Vec<Subscription>,
     /// Timer autosave notes; diganti tiap ketikan.
     _autosave: Option<Task<()>>,
@@ -55,6 +69,10 @@ impl TaskPanel {
 
     pub fn notes_changed(&self, cx: &App) -> bool {
         self.notes.read(cx).value() != self.notes_loaded
+    }
+
+    pub fn due_changed(&self, cx: &App) -> bool {
+        self.due.read(cx).value() != self.due_loaded
     }
 }
 
@@ -97,6 +115,7 @@ impl Workspace {
             self.selected = Some(task.id.clone());
             self.history_tab = spec.history;
             self.focus_notes = spec.focus_notes;
+            self.load_history();
         }
     }
 
@@ -127,6 +146,12 @@ impl Workspace {
             panel.notes_loaded = panel.notes.read(cx).value();
             panel.notes_seen = task.notes.clone();
         }
+        let due = task.due_date.clone().unwrap_or_default();
+        if due != panel.due_seen && panel.due.read(cx).value() == panel.due_loaded {
+            panel.due.update(cx, |state, cx| state.set_value(due.clone(), window, cx));
+            panel.due_loaded = panel.due.read(cx).value();
+            panel.due_seen = due;
+        }
         // Panel terbuka tanpa elemen fokus: root yang fokus supaya Escape sampai.
         if window.focused(cx).is_none() {
             window.focus(&self.focus, cx);
@@ -155,15 +180,29 @@ impl Workspace {
                 _ => {}
             }
         });
+        let due_text = task.due_date.clone().unwrap_or_default();
+        let due = cx.new(|cx| InputState::new(window, cx).placeholder("YYYY-MM-DD").default_value(due_text.clone()));
+        let due_events = cx.subscribe_in(&due, window, {
+            let id = id.clone();
+            move |this, state, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { .. } if !state.read(cx).is_composing() => this.save_due(&id, Some(window), cx),
+                InputEvent::Blur => this.save_due(&id, Some(window), cx),
+                _ => {}
+            }
+        });
         TaskPanel {
             task_id: id,
             title_loaded: title.read(cx).value(),
             notes_loaded: notes.read(cx).value(),
+            due_loaded: due.read(cx).value(),
             title,
             notes,
+            due,
             title_seen: task.title.clone(),
             notes_seen: task.notes.clone(),
-            _subscriptions: vec![title_events, notes_events],
+            due_seen: due_text,
+            labels_draft: None,
+            _subscriptions: vec![title_events, notes_events, due_events],
             _autosave: None,
         }
     }
@@ -221,6 +260,69 @@ impl Workspace {
         }
     }
 
+    /// Simpan due date bila diubah; kosong berarti tanpa due date. Tanggal yang ditolak core
+    /// tampil sebagai error lewat `act`, lalu field (bila ada `window`) kembali ke nilai
+    /// tersimpan supaya blur berikutnya tidak mengulang error yang sama.
+    fn save_due(&mut self, id: &str, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        let Some(panel) = self.panel.as_ref().filter(|p| p.task_id == id) else { return };
+        if !panel.due_changed(cx) {
+            return;
+        }
+        let state = panel.due.clone();
+        let value = state.read(cx).value();
+        let text = value.trim().to_string();
+        let due = (!text.is_empty()).then(|| text.clone());
+        if self.edit_task(id, |task| task.due_date = due, cx) {
+            if let Some(panel) = self.panel.as_mut().filter(|p| p.task_id == id) {
+                panel.due_seen = text;
+                panel.due_loaded = value;
+            }
+            return;
+        }
+        let Some(window) = window else { return };
+        let seen = self.panel.as_ref().map(|p| p.due_seen.clone()).unwrap_or_default();
+        state.update(cx, |state, cx| state.set_value(seen, window, cx));
+        let loaded = state.read(cx).value();
+        if let Some(panel) = self.panel.as_mut().filter(|p| p.task_id == id) {
+            panel.due_loaded = loaded;
+        }
+    }
+
+    /// Pindahkan task ke akhir `lane_id`, seperti dropdown Status di GTK. Lane yang sama: diam.
+    fn move_to_lane(&mut self, id: &str, lane_id: &str, cx: &mut Context<Self>) {
+        let Some(task) = self.tasks.iter().find(|t| t.id == id) else { return };
+        if task.lane_id == lane_id {
+            return;
+        }
+        let end = self.tasks.iter().filter(|t| t.lane_id == lane_id).count() as u32;
+        self.act(self.store.move_task(id.to_string(), lane_id.to_string(), end), cx);
+    }
+
+    /// Centang atau lepas label di draft popover Labels; belum menulis ke store.
+    fn toggle_label(&mut self, label_id: &str, on: bool, cx: &mut Context<Self>) {
+        let Some(panel) = self.panel.as_mut() else { return };
+        let saved = self.tasks.iter().find(|t| t.id == panel.task_id).map(|t| t.label_ids.clone()).unwrap_or_default();
+        let draft = panel.labels_draft.get_or_insert(saved);
+        draft.retain(|l| l != label_id);
+        if on {
+            draft.push(label_id.to_string());
+        }
+        cx.notify();
+    }
+
+    /// Popover Labels tertutup: tulis draft sekali, hanya bila beda dengan yang tersimpan.
+    fn commit_labels(&mut self, cx: &mut Context<Self>) {
+        let Some(panel) = self.panel.as_mut() else { return };
+        let Some(mut ids) = panel.labels_draft.take() else { return };
+        let id = panel.task_id.clone();
+        let Some(mut saved) = self.tasks.iter().find(|t| t.id == id).map(|t| t.label_ids.clone()) else { return };
+        ids.sort();
+        saved.sort();
+        if ids != saved {
+            self.act(self.store.set_task_labels(id, ids), cx);
+        }
+    }
+
     /// Notes tersimpan 2 detik setelah ketikan terakhir; ketikan baru mengganti timer.
     fn schedule_notes(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(panel) = self.panel.as_mut().filter(|p| p.task_id == id) else { return };
@@ -237,6 +339,8 @@ impl Workspace {
         let Some(id) = self.panel.as_ref().map(|p| p.task_id.clone()) else { return };
         self.save_title(&id, None, cx);
         self.save_notes(&id, cx);
+        self.save_due(&id, None, cx);
+        self.commit_labels(cx);
     }
 
     /// Escape atau tombol close. Dialog dan error di atas window menang.
@@ -336,9 +440,239 @@ pub fn panel(workspace: &Workspace, palette: &Palette, window: &Window, cx: &mut
             .test_support();
         let dim = |text: String| div().text_size(px(12.0)).text_color(fg.alpha(0.6)).child(text);
         body = body
+            .child(properties(workspace, panel, task, palette, cx))
             .child(div().mt(px(8.0)).text_size(px(12.0)).font_weight(FontWeight::SEMIBOLD).child("Notes"))
             .child(notes)
             .child(dim(format!("Created  {}", dates::stamp(task.created_at))));
     }
+    if history {
+        body = body.child(history_list(&workspace.history, fg));
+    }
     Some(div().flex().child(body.test_support()))
+}
+
+/// Teks satu entri History, sama dengan GTK: nilai baru, "X removed", atau "lama → baru".
+fn change_text(change: &TaskChange) -> String {
+    match (change.old_value.is_empty(), change.new_value.is_empty()) {
+        (true, _) => change.new_value.clone(),
+        (false, true) => format!("{} removed", change.old_value),
+        (false, false) => format!("{} → {}", change.old_value, change.new_value),
+    }
+}
+
+fn history_list(changes: &[TaskChange], fg: Rgb) -> impl IntoElement {
+    let mut list =
+        div().id("panel-history-list").flex().flex_col().flex_1().min_h(px(0.0)).gap(px(10.0)).overflow_y_scroll();
+    for (index, change) in changes.iter().enumerate() {
+        let mut field = change.field.clone();
+        if let Some(first) = field.get_mut(..1) {
+            first.make_ascii_uppercase();
+        }
+        let text = change_text(change);
+        let entry = div()
+            .id(SharedString::from(format!("panel-change-{index}")))
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap(px(2.0))
+            .child(div().text_size(px(13.0)).font_weight(FontWeight::SEMIBOLD).child(field))
+            .when(!text.is_empty(), |d| d.child(div().text_size(px(13.0)).child(text)))
+            .child(div().text_size(px(11.0)).text_color(fg.alpha(0.6)).child(dates::stamp(change.at)))
+            .test_support();
+        list = list.child(entry);
+    }
+    list.test_support()
+}
+
+/// Satu baris properti 40 px: icon, nama, nilai di kanan, garis bawah.
+fn prop(icon: &str, title: &'static str, value: impl IntoElement, palette: &Palette) -> Div {
+    let fg = palette.sidebar_fg;
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.0))
+        .min_h(px(40.0))
+        .flex_none()
+        .border_b_1()
+        .border_color(palette.border)
+        .child(parts::icon(icon, 14.0, fg.alpha(0.7)))
+        .child(div().flex_1().text_size(px(13.0)).child(title))
+        .child(value)
+}
+
+/// Tombol 150 px pembuka menu pilihan (Status, Type, Priority, Module).
+fn choice(
+    id: &'static str,
+    label: impl Into<SharedString>,
+    items: Vec<MenuItem>,
+    palette: &Palette,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement {
+    let fg = palette.sidebar_fg;
+    Button::new(id)
+        .label(label)
+        .small()
+        .w(px(150.0))
+        .bg(fg.alpha(0.08))
+        .border_1()
+        .border_color(palette.border)
+        .text_color(fg.rgba())
+        .dropdown_menu_with_anchor(Anchor::TopRight, menu::builder(cx.weak_entity(), items))
+}
+
+/// Status, Type, Priority, Labels, Due date, Module; urutan dan icon seperti GTK.
+fn properties(
+    workspace: &Workspace,
+    panel: &TaskPanel,
+    task: &TaskItem,
+    palette: &Palette,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    let fg = palette.sidebar_fg;
+    let tid = task.id.clone();
+
+    let lane_name = workspace.lanes.iter().find(|l| l.id == task.lane_id).map(|l| l.name.clone()).unwrap_or_default();
+    let lanes = workspace
+        .lanes
+        .iter()
+        .map(|lane| {
+            let (tid, lid) = (tid.clone(), lane.id.clone());
+            MenuItem::new(lane.name.clone(), move |ws: &mut Workspace, _, cx| ws.move_to_lane(&tid, &lid, cx))
+        })
+        .collect();
+    let kinds = parts::KINDS
+        .iter()
+        .map(|&kind| {
+            let tid = tid.clone();
+            MenuItem::new(parts::kind_title(kind), move |ws: &mut Workspace, _, cx| {
+                ws.edit_task(&tid, |t| t.kind = kind, cx);
+            })
+        })
+        .collect();
+    let prios = parts::PRIOS
+        .iter()
+        .map(|&priority| {
+            let tid = tid.clone();
+            MenuItem::new(parts::prio_title(priority), move |ws: &mut Workspace, _, cx| {
+                ws.edit_task(&tid, |t| t.priority = priority, cx);
+            })
+        })
+        .collect();
+    let mut modules = vec![{
+        let tid = tid.clone();
+        MenuItem::new("None", move |ws: &mut Workspace, _, cx| {
+            ws.edit_task(&tid, |t| t.module_id = None, cx);
+        })
+    }];
+    for module in &workspace.modules {
+        let (tid, mid) = (tid.clone(), module.id.clone());
+        modules.push(MenuItem::new(module.name.clone(), move |ws: &mut Workspace, _, cx| {
+            ws.edit_task(&tid, |t| t.module_id = Some(mid.clone()), cx);
+        }));
+    }
+    let module_name = workspace
+        .modules
+        .iter()
+        .find(|m| Some(&m.id) == task.module_id.as_ref())
+        .map(|m| m.name.clone())
+        .unwrap_or_else(|| "None".to_string());
+
+    div()
+        .flex()
+        .flex_col()
+        .flex_none()
+        .child(prop("half", "Status", choice("panel-status", lane_name, lanes, palette, cx), palette))
+        .child(prop("grid", "Type", choice("panel-kind", parts::kind_title(task.kind), kinds, palette, cx), palette))
+        .child(prop(
+            "alert",
+            "Priority",
+            choice("panel-priority", parts::prio_title(task.priority), prios, palette, cx),
+            palette,
+        ))
+        .child(prop("tag", "Labels", labels(workspace, panel, task, palette, cx), palette))
+        .child(prop(
+            "calendar",
+            "Due date",
+            div().id("panel-due").w(px(150.0)).child(Input::new(&panel.due).small()).test_support(),
+            palette,
+        ))
+        .child(prop("cube", "Module", choice("panel-module", module_name, modules, palette, cx), palette))
+        .text_color(fg.rgba())
+}
+
+/// Chip label yang terpasang, lalu tombol plus dengan popover checkbox per label.
+fn labels(
+    workspace: &Workspace,
+    panel: &TaskPanel,
+    task: &TaskItem,
+    palette: &Palette,
+    cx: &mut Context<Workspace>,
+) -> Div {
+    let fg = palette.sidebar_fg;
+    let dark = palette.dark;
+    let mut chips = div().flex().flex_wrap().justify_end().gap(px(4.0)).max_w(px(200.0));
+    for label in workspace.labels.iter().filter(|l| task.label_ids.contains(&l.id)) {
+        chips = chips.child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .h(px(20.0))
+                .px(px(6.0))
+                .rounded(px(6.0))
+                .border_1()
+                .border_color(palette.border)
+                .text_size(px(11.0))
+                .text_color(fg.alpha(0.75))
+                .child(div().size(px(7.0)).flex_none().rounded_full().bg(parts::color(&label.color, dark).rgba()))
+                .child(label.name.clone()),
+        );
+    }
+    let checked = panel.labels_draft.clone().unwrap_or_else(|| task.label_ids.clone());
+    let all = workspace.labels.clone();
+    let weak = cx.weak_entity();
+    let popover = Popover::new("panel-labels-popover")
+        .anchor(Anchor::TopRight)
+        .on_open_change(cx.listener(|this, open: &bool, window, cx| {
+            if !*open {
+                this.commit_labels(cx);
+                window.focus(&this.focus, cx);
+            }
+        }))
+        .trigger(
+            Button::new("panel-labels").icon(Icon::empty().path(assets::ui_path("plus")).text_color(fg.rgba())).small(),
+        )
+        .content(move |_, _, _| {
+            let mut list = div()
+                .id("panel-labels-list")
+                .w(px(220.0))
+                .max_h(px(420.0))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(4.0));
+            if all.is_empty() {
+                list = list.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(fg.alpha(0.6))
+                        .child("No labels yet. Add them on the Labels page."),
+                );
+            }
+            for label in all.iter() {
+                let lid = label.id.clone();
+                let weak = weak.clone();
+                list = list.child(
+                    Checkbox::new(SharedString::from(format!("panel-label-{}", label.id)))
+                        .label(label.name.clone())
+                        .checked(checked.contains(&label.id))
+                        .on_click(move |on, _, cx| {
+                            let on = *on;
+                            weak.update(cx, |ws, cx| ws.toggle_label(&lid, on, cx)).ok();
+                        }),
+                );
+            }
+            list.test_support()
+        });
+    div().flex().items_center().gap(px(4.0)).child(chips).child(popover)
 }

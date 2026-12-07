@@ -12,7 +12,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 
-use openboard_core::{CoreError, Lane, Module, Pin, PinKind, Project, ProjectStore, TaskItem, TaskLabel, TaskStatus};
+use openboard_core::{
+    CoreError, Lane, Module, Pin, PinKind, Project, ProjectStore, TaskChange, TaskItem, TaskLabel, TaskStatus,
+};
 
 use crate::dates::Clock;
 use crate::dialogs::{self, Dialog};
@@ -68,6 +70,8 @@ pub struct Workspace {
     pub panel: Option<crate::panel::TaskPanel>,
     /// Tab History di panel task.
     pub history_tab: bool,
+    /// Riwayat task terpilih, terbaru dulu; dibaca di `reload` dan saat task dipilih.
+    pub history: Vec<TaskChange>,
     /// Fokuskan notes saat panel berikutnya dibuat (`OPENBOARD_TASK=OB-7/notes`).
     pub focus_notes: bool,
     /// Focus handle root: Escape sampai ke sini saat tidak ada field yang fokus.
@@ -142,6 +146,7 @@ impl Workspace {
             new_task: None,
             panel: None,
             history_tab: false,
+            history: Vec::new(),
             focus_notes: false,
             focus: cx.focus_handle(),
             applied_theme: None,
@@ -204,6 +209,7 @@ impl Workspace {
         {
             self.selected = None;
         }
+        self.load_history();
         if first_error.is_some() {
             self.error = first_error;
         }
@@ -298,7 +304,16 @@ impl Workspace {
             self.flush_panel(cx);
         }
         self.selected = id;
+        self.load_history();
         cx.notify();
+    }
+
+    /// Isi `history` untuk task terpilih; kosong bila tidak ada.
+    pub fn load_history(&mut self) {
+        self.history = match &self.selected {
+            Some(id) => self.store.task_history(id.clone()).unwrap_or_default(),
+            None => Vec::new(),
+        };
     }
 
     /// Tampilkan work item dari project mana pun di board-nya.
