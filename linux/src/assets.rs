@@ -1,5 +1,6 @@
 //! What the app carries inside itself, so a bare binary (a release download, `cargo run`) looks the
 //! same as an installed one: the Inter font (SIL OFL, `fonts/Inter-LICENSE.txt`) and the app icons.
+//! Not the font on Windows: `install.ps1` installs it, since Pango takes two seconds to add one there.
 
 #[cfg(not(windows))]
 use std::ffi::{CString, c_char, c_int, c_void};
@@ -8,6 +9,7 @@ use std::path::PathBuf;
 use gtk4::glib;
 
 const APP_ID: &str = "io.github.igorsyrbu.OpenBoard";
+#[cfg(not(windows))]
 const INTER: &[u8] = include_bytes!("../fonts/InterVariable.ttf");
 
 macro_rules! icons {
@@ -47,7 +49,8 @@ unsafe extern "C" {
     fn FcConfigAppFontAddFile(config: *mut c_void, file: *const c_char) -> c_int;
 }
 
-/// Inter as a file, which the font loaders need; none when it couldn't be written.
+/// Inter as a file, which fontconfig needs; none when it couldn't be written.
+#[cfg(not(windows))]
 fn font_file() -> Option<PathBuf> {
     let path = glib::user_cache_dir().join("OpenBoard/InterVariable.ttf");
     let current = std::fs::metadata(&path).is_ok_and(|m| m.len() == INTER.len() as u64);
@@ -66,19 +69,6 @@ pub fn load_font() {
     let Ok(file) = CString::new(path.to_string_lossy().as_bytes()) else { return };
     // Safe: a null config means the current one; the string outlives the call.
     unsafe { FcConfigAppFontAddFile(std::ptr::null_mut(), file.as_ptr().cast()) };
-}
-
-/// The same on Windows, where Pango draws with DirectWrite and fontconfig has no say: the font goes
-/// into the font map the window draws with. Call before the window shows text.
-#[cfg(windows)]
-pub fn load_font(window: &impl gtk4::prelude::IsA<gtk4::Widget>) {
-    use gtk4::prelude::WidgetExt;
-    use pango::prelude::FontMapExt;
-
-    let (Some(path), Some(map)) = (font_file(), window.pango_context().font_map()) else { return };
-    if let Err(error) = map.add_font_file(&path) {
-        eprintln!("openboard: {}: {error}", path.display());
-    }
 }
 
 /// The app icon `name` (or the default) as a texture, for the sidebar.
@@ -113,6 +103,7 @@ pub fn ensure_icon(chosen: &str) {
 mod tests {
     #[test]
     fn carries_the_font_and_every_icon() {
+        #[cfg(not(windows))]
         assert!(super::INTER.len() > 100_000);
         assert_eq!(super::ICONS[4].0, super::DEFAULT_ICON);
         assert!(super::ICONS.iter().all(|(_, png)| png.starts_with(b"\x89PNG")));

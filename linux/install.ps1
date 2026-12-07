@@ -1,6 +1,6 @@
 # Installs OpenBoard on Windows for this user, in %LOCALAPPDATA%\Programs\OpenBoard: the app
 # (openboard-app.exe) with the GTK files it needs, the agent command (openboard.exe), and a Start
-# menu shortcut. Nothing needs administrator rights.
+# menu shortcut. Installs the Inter font for this user too. Nothing needs administrator rights.
 #
 #   powershell -ExecutionPolicy Bypass -File linux\install.ps1
 #
@@ -78,6 +78,38 @@ foreach ($file in 'share\glib-2.0\schemas\gschemas.compiled', 'share\icons\hicol
         $null = New-Item -ItemType Directory -Force (Split-Path (Join-Path $Target $file))
         Copy-Item $source (Join-Path $Target $file)
     }
+}
+
+# Inter, as a font of this user's: loading it inside the app adds two seconds to every start, because
+# Pango then reads all of Windows' fonts again. A copy that is installed already stays as it is, since
+# Windows keeps fonts open.
+$fontKey = 'Software\Microsoft\Windows NT\CurrentVersion\Fonts'
+$installed = foreach ($hive in 'HKCU:', 'HKLM:') {
+    $key = Get-Item "$hive\$fontKey" -ErrorAction SilentlyContinue
+    if ($key) {
+        $key.GetValueNames() | ForEach-Object { [string]$key.GetValue($_) } |
+            Where-Object { (Split-Path $_ -Leaf) -eq 'InterVariable.ttf' } |
+            Where-Object { Test-Path ([IO.Path]::Combine("$env:windir\Fonts", $_)) }
+    }
+}
+if (-not $installed) {
+    $font = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Fonts\InterVariable.ttf'
+    $null = New-Item -ItemType Directory -Force (Split-Path $font)
+    if (-not (Test-Path $font)) { Copy-Item "$PSScriptRoot\fonts\InterVariable.ttf" $font }
+    if (-not (Test-Path "HKCU:\$fontKey")) { $null = New-Item "HKCU:\$fontKey" }
+    $null = New-ItemProperty "HKCU:\$fontKey" -Name 'Inter Variable (TrueType)' -Value $font -PropertyType String -Force
+    # Windows reads the key at sign-in; this makes the font usable now.
+    $native = Add-Type -Namespace OpenBoard -Name Fonts -PassThru -MemberDefinition @'
+[DllImport("gdi32.dll", CharSet = CharSet.Unicode)]
+public static extern int AddFontResource(string file);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)]
+public static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr w, IntPtr l, uint flags, uint milliseconds, out IntPtr result);
+'@
+    if ($native::AddFontResource($font) -eq 0) { Write-Warning 'Inter shows after you sign in to Windows again.' }
+    $result = [IntPtr]::Zero
+    # WM_FONTCHANGE to every window, skipping those that hang.
+    $null = $native::SendMessageTimeout([IntPtr]0xFFFF, 0x1D, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$result)
+    Write-Output "installed the Inter font for this user: $font"
 }
 
 # The shortcut's icon: an .ico file is a short header in front of the PNG.

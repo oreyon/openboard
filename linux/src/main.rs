@@ -476,8 +476,6 @@ fn build(application: &gtk::Application) {
         .default_height(800)
         .build();
     win.add_css_class("ob-ob");
-    #[cfg(windows)]
-    assets::load_font(&win);
     // A hidden title bar: the sidebar carries the window buttons and drags the window, as on the Mac.
     // Not on Windows: a window that draws its own frame can't snap there (`GTK_CSD` in `main`).
     if cfg!(not(windows)) {
