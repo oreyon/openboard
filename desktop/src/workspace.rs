@@ -137,6 +137,8 @@ impl Workspace {
             cx.notify();
         });
         let settings = Settings::load(options.settings_path.as_deref());
+        #[cfg(all(target_os = "linux", not(test)))]
+        crate::assets::ensure_launcher_icon(&settings.icon);
         let appearance = options.appearance.unwrap_or(Appearance::from_setting(settings.appearance));
         let mut workspace = Workspace {
             store,

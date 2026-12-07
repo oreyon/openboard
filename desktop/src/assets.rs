@@ -55,22 +55,39 @@ pub fn app_icon_path(setting: &str) -> SharedString {
     format!("{APP}{}.png", app_icon_name(setting)).into()
 }
 
-/// Tempat launcher mencari icon app. Hanya Linux: di Windows file itu tidak dibaca siapa pun.
+/// Tempat launcher mencari icon app: `$XDG_DATA_HOME/icons/...` (atau `~/.local/share`).
+/// Hanya Linux: di Windows file itu tidak dibaca siapa pun.
 #[cfg(all(target_os = "linux", not(test)))]
-pub fn write_launcher_icon(name: &str) -> std::result::Result<(), String> {
+fn launcher_icon_path() -> Option<std::path::PathBuf> {
     use std::path::PathBuf;
     let data = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
-    let Some(data) = data else { return Ok(()) };
-    let folder = data.join("icons/hicolor/256x256/apps");
-    let path = folder.join("io.github.igorsyrbu.OpenBoard.png");
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))?;
+    Some(data.join("icons/hicolor/256x256/apps/io.github.igorsyrbu.OpenBoard.png"))
+}
+
+/// Tulis icon app `name` ke tempat launcher mencarinya.
+#[cfg(all(target_os = "linux", not(test)))]
+pub fn write_launcher_icon(name: &str) -> std::result::Result<(), String> {
+    let Some(path) = launcher_icon_path() else { return Ok(()) };
     let name = app_icon_name(name);
     let Some((_, bytes)) = APP_ICONS.iter().find(|(n, _)| *n == name) else { return Ok(()) };
-    std::fs::create_dir_all(&folder)
+    path.parent()
+        .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|_| std::fs::write(&path, bytes))
         .map_err(|error| format!("Couldn't write {}: {error}", path.display()))
+}
+
+/// Run pertama binary polos menaruh icon (pilihan atau default) untuk launcher, seperti app GTK;
+/// icon yang sudah ada tidak ditimpa, jadi pilihan dari Settings tetap.
+#[cfg(all(target_os = "linux", not(test)))]
+pub fn ensure_launcher_icon(chosen: &str) {
+    if launcher_icon_path().is_some_and(|path| !path.exists())
+        && let Err(error) = write_launcher_icon(chosen)
+    {
+        eprintln!("openboard-desktop: {error}");
+    }
 }
 
 pub struct AppAssets {
