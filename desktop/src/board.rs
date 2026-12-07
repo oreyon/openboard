@@ -389,7 +389,11 @@ fn card(
     };
     let body = body
         .cursor_grab()
-        .on_click(cx.listener(move |this, _, _, cx| this.select(Some(task_id_.clone()), cx)))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            this.select(Some(task_id_.clone()), cx);
+            // Fokus ke root supaya Escape sampai walau tidak ada field yang fokus.
+            window.focus(&this.focus, cx);
+        }))
         .on_drag(DraggedCard { id: task.id.clone(), title: task.title.clone() }, {
             let (background, border, foreground) = (palette.card.rgba(), palette.border, palette.page_fg.rgba());
             move |card, _, _, cx| cx.new(|_| CardPreview { title: card.title.clone(), background, border, foreground })

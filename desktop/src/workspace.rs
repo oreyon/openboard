@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::path::PathBuf;
 
@@ -63,6 +64,14 @@ pub struct Workspace {
     pub card_bounds: CardBounds,
     /// Field "New task" yang sedang terbuka; paling banyak satu.
     pub new_task: Option<NewTask>,
+    /// Panel task terbuka; dibuat di awal render (`panel::sync_panel`).
+    pub panel: Option<crate::panel::TaskPanel>,
+    /// Tab History di panel task.
+    pub history_tab: bool,
+    /// Fokuskan notes saat panel berikutnya dibuat (`OPENBOARD_TASK=OB-7/notes`).
+    pub focus_notes: bool,
+    /// Focus handle root: Escape sampai ke sini saat tidak ada field yang fokus.
+    pub focus: FocusHandle,
     /// Mode gelap dan accent yang terakhir diterapkan ke `Theme` gpui-component.
     applied_theme: Option<(bool, String)>,
     grain: crate::grain::GrainCache,
@@ -131,6 +140,10 @@ impl Workspace {
             font_family,
             card_bounds: CardBounds::default(),
             new_task: None,
+            panel: None,
+            history_tab: false,
+            focus_notes: false,
+            focus: cx.focus_handle(),
             applied_theme: None,
             grain: Default::default(),
             _appearance_observer: observer,
@@ -145,6 +158,15 @@ impl Workspace {
             workspace.pid = project.id.clone();
             workspace.reload();
         }
+        if let Some(spec) = options.task.as_deref().and_then(crate::panel::TaskSpec::parse) {
+            workspace.open_spec(&spec);
+        }
+        // Window ditutup: title dan notes yang belum tersimpan ditulis dulu.
+        let weak = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| {
+            weak.update(cx, |workspace, cx| workspace.flush_panel(cx)).ok();
+            true
+        });
         workspace
     }
 
@@ -258,6 +280,7 @@ impl Workspace {
 
     pub fn open_project(&mut self, pid: String, cx: &mut Context<Self>) {
         if self.pid != pid {
+            self.flush_panel(cx);
             self.pid = pid;
             self.selected = None;
             self.filter = Filter::default();
@@ -271,12 +294,16 @@ impl Workspace {
     }
 
     pub fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        if id != self.selected {
+            self.flush_panel(cx);
+        }
         self.selected = id;
         cx.notify();
     }
 
     /// Tampilkan work item dari project mana pun di board-nya.
     pub fn open_task(&mut self, task: &TaskItem, cx: &mut Context<Self>) {
+        self.flush_panel(cx);
         self.pid = task.project_id.clone();
         self.view = View::Items;
         self.filter = Filter::default();
@@ -444,6 +471,7 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_panel(window, cx);
         // Frame yang menampilkan hasil reload dari polling: dicatat untuk mengukur jeda agent ke layar.
         // Ditulis langsung di render, bukan `on_next_frame`, supaya test headless ikut menguji.
         if std::mem::take(&mut self.polled)
@@ -464,7 +492,7 @@ impl Render for Workspace {
             .flex_1()
             .min_w(px(0.0))
             .my_2()
-            .mr_2()
+            .when(self.panel.is_none(), |d| d.mr_2())
             .flex()
             .flex_col()
             .overflow_hidden()
@@ -477,7 +505,11 @@ impl Render for Workspace {
             .child(pages::page(self, &palette, cx));
         // Sidebar disembunyikan: halaman diberi margin kiri 8 px (`.ob-page.ob-full`).
         let page = if sidebar.is_none() { page.ml_2() } else { page };
+        let task_panel = crate::panel::panel(self, &palette, window, cx);
         div()
+            .key_context(crate::panel::CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &crate::panel::ClosePanel, _, cx| this.close_panel(cx)))
             .flex()
             .size_full()
             .font_family(self.font_family.clone())
@@ -487,6 +519,7 @@ impl Render for Workspace {
             .children(window_grain)
             .children(sidebar)
             .child(page)
+            .children(task_panel)
             .children(dialogs::overlays(self, &palette, cx))
     }
 }

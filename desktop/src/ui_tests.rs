@@ -44,7 +44,8 @@ fn open_with(
 ) -> (AnyWindowHandle, Entity<Workspace>) {
     cx.update(gpui_kit::init);
     cx.update(crate::dialogs::init);
-    cx.update(|cx| {
+    cx.update(crate::panel::init);
+    let (window, workspace) = cx.update(|cx| {
         let bounds = Bounds { origin: Point::default(), size: size(px(width), px(height)) };
         let window_options =
             WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
@@ -53,7 +54,11 @@ fn open_with(
         })
         .expect("buka window test");
         (window, workspace)
-    })
+    });
+    // Window aktif seperti di app: tanpa ini gpui tidak mengirim focus event (blur).
+    cx.update_window(window, |_, window, _| window.activate_window()).unwrap();
+    cx.run_until_parked();
+    (window, workspace)
 }
 
 fn name(prefix: &str, id: &str) -> ElementId {
@@ -1192,4 +1197,212 @@ fn archived_restore(cx: &mut TestAppContext) {
     assert!(!archived.iter().any(|t| t.id == other), "task tidak terhapus");
     assert!(stored_task(&workspace, cx, &other).is_none());
     step(cx, handle, |window, _| assert!(window.find("page-archived").visible()));
+}
+
+// ---- Panel task (F3.1) ----
+
+/// Card pertama di lane pertama dan kedua.
+fn two_cards(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> (String, String) {
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let first = shown_card(ws, 0).1;
+        let second =
+            ws.lanes.iter().skip(1).find_map(|l| ws.shown(l).first().map(|t| t.id.clone())).expect("card kedua");
+        (first, second)
+    })
+}
+
+type PanelStates = (Entity<gpui_kit::component::input::InputState>, Entity<gpui_kit::component::input::TextareaState>);
+
+fn panel_states(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> PanelStates {
+    cx.update(|cx| {
+        let panel = workspace.read(cx).panel.as_ref().expect("panel terbuka");
+        (panel.title.clone(), panel.notes.clone())
+    })
+}
+
+fn focus_title(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    let (title, _) = panel_states(workspace, cx);
+    step(cx, handle, |window, cx| {
+        title.update(cx, |state, cx| {
+            state.focus(window, cx);
+            state.select_all(window, cx);
+        })
+    });
+}
+
+fn focus_notes(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    let (_, notes) = panel_states(workspace, cx);
+    step(cx, handle, |window, cx| {
+        notes.update(cx, |state, cx| {
+            state.focus(window, cx);
+            state.select_all(window, cx);
+        })
+    });
+}
+
+/// Fokus pindah ke root, seperti klik di luar field.
+fn blur(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    let root = cx.update(|cx| workspace.read(cx).focus.clone());
+    step(cx, handle, |window, cx| window.focus(&root, cx));
+}
+
+fn panel_open(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| workspace.read(cx).panel.as_ref().map(|p| p.task_id.clone()))
+}
+
+#[gpui_kit::test]
+fn panel_opens_and_closes(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (card, _) = two_cards(&workspace, cx);
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    step(cx, handle, |window, _| {
+        for id in ["task-panel", "panel-close", "panel-details", "panel-history", "panel-title", "panel-notes"] {
+            assert!(window.find(id).visible(), "{id} tidak terlihat");
+        }
+    });
+    assert_eq!(panel_open(&workspace, cx), Some(card.clone()));
+
+    // Tombol close.
+    step(cx, handle, |window, cx| window.click("panel-close", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("task-panel").is_none()));
+    assert_eq!(panel_open(&workspace, cx), None);
+
+    // Escape tanpa field yang fokus (habis klik card).
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    assert_eq!(panel_open(&workspace, cx), Some(card.clone()));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("task-panel").is_none()));
+    assert_eq!(panel_open(&workspace, cx), None);
+
+    // Escape saat title fokus.
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    focus_title(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("task-panel").is_none()));
+    assert_eq!(panel_open(&workspace, cx), None);
+
+    // History tab.
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    step(cx, handle, |window, cx| window.click("panel-history", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("panel-notes").is_none(), "notes tampil di History"));
+    assert!(cx.update(|cx| workspace.read(cx).history_tab));
+}
+
+#[gpui_kit::test]
+fn panel_title_saves(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (card, other) = two_cards(&workspace, cx);
+    let original = stored_task(&workspace, cx, &card).unwrap().title;
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+
+    // Enter.
+    focus_title(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.input("Judul Enter", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().title, "Judul Enter");
+
+    // Blur.
+    focus_title(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.input("Judul Blur", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().title, "Judul Enter");
+    blur(cx, handle, &workspace);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().title, "Judul Blur");
+
+    // Klik card lain menyimpan sebelum panel berganti.
+    focus_title(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.input("Judul Pindah", cx));
+    step(cx, handle, |window, cx| window.click(name("card", &other), cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().title, "Judul Pindah");
+    assert_eq!(panel_open(&workspace, cx), Some(other.clone()));
+
+    // Title kosong tidak ditulis; field kembali ke nilai tersimpan.
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    focus_title(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("backspace", cx));
+    let (title, _) = panel_states(&workspace, cx);
+    assert_eq!(cx.update(|cx| title.read(cx).value().to_string()), "");
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().title, "Judul Pindah");
+    assert_eq!(cx.update(|cx| title.read(cx).value().to_string()), "Judul Pindah");
+    assert_ne!(original, "Judul Pindah");
+}
+
+#[gpui_kit::test]
+fn panel_notes_autosave(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (card, _) = two_cards(&workspace, cx);
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.input("Catatan satu", cx));
+    cx.run_until_parked();
+    assert_ne!(stored_task(&workspace, cx, &card).unwrap().notes, "Catatan satu", "tersimpan sebelum 2 detik");
+    cx.executor().advance_clock(Duration::from_millis(2100));
+    cx.run_until_parked();
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().notes, "Catatan satu");
+
+    // Ketikan berikutnya tersimpan oleh Escape tanpa menunggu timer.
+    step(cx, handle, |window, cx| window.input(" dua", cx));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert_eq!(panel_open(&workspace, cx), None);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().notes, "Catatan satu dua");
+}
+
+#[gpui_kit::test]
+fn panel_keeps_agent_edit(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (card, _) = two_cards(&workspace, cx);
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    let (title, notes) = panel_states(&workspace, cx);
+
+    // User mengetik di notes tanpa menyimpan; agent mengubah title dan notes.
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.input("Notes user", cx));
+    let agent_edit = |cx: &mut TestAppContext, title: &str, notes: &str| {
+        workspace.update(cx, |ws, cx| {
+            let mut task = ws.tasks.iter().find(|t| t.id == card).unwrap().clone();
+            task.title = title.into();
+            task.notes = notes.into();
+            ws.store.update_task(task).unwrap();
+            ws.reload();
+            cx.notify();
+        })
+    };
+    agent_edit(cx, "Title agent", "Notes agent");
+    step(cx, handle, |_, _| {});
+    // Title belum diubah user: ikut store. Notes sedang diubah: tetap isi user.
+    assert_eq!(cx.update(|cx| title.read(cx).value().to_string()), "Title agent");
+    assert_eq!(cx.update(|cx| notes.read(cx).value().to_string()), "Notes user");
+
+    // Blur notes: notes user menang, title agent tidak tertimpa.
+    blur(cx, handle, &workspace);
+    let stored = stored_task(&workspace, cx, &card).unwrap();
+    assert_eq!(stored.title, "Title agent");
+    assert_eq!(stored.notes, "Notes user");
+
+    // Title difokus dan blur tanpa diubah: tidak menimpa edit agent berikutnya.
+    focus_title(cx, handle, &workspace);
+    agent_edit(cx, "Title agent 2", "Notes agent 2");
+    step(cx, handle, |_, _| {});
+    blur(cx, handle, &workspace);
+    let stored = stored_task(&workspace, cx, &card).unwrap();
+    assert_eq!(stored.title, "Title agent 2");
+    assert_eq!(stored.notes, "Notes agent 2");
+    assert_eq!(cx.update(|cx| notes.read(cx).value().to_string()), "Notes agent 2");
+}
+
+#[gpui_kit::test]
+fn panel_compact_escape(cx: &mut TestAppContext) {
+    let (handle, workspace) = open_sized(cx, 1000.0, 800.0);
+    let card = cx.update(|cx| shown_card(workspace.read(cx), 0).1);
+    let sidebar_shown = |cx: &mut TestAppContext| {
+        cx.update_window(handle, |_, window, cx| workspace.read(cx).sidebar_shown(window)).unwrap()
+    };
+    assert!(sidebar_shown(cx));
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    step(cx, handle, |window, _| assert!(window.find("task-panel").visible()));
+    assert!(!sidebar_shown(cx), "sidebar tidak memberi tempat ke panel");
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("task-panel").is_none()));
+    assert!(sidebar_shown(cx), "sidebar tidak kembali");
 }

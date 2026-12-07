@@ -102,9 +102,10 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
                     fg,
                     selected,
                 )
-                .on_click(cx.listener(move |this, _, _, cx| {
+                .on_click(cx.listener(move |this, _, window, cx| {
                     this.view = View::Items;
                     this.select(Some(task_id.clone()), cx);
+                    window.focus(&this.focus, cx);
                 }))
             }
             PinKind::Module => {

@@ -10,6 +10,7 @@ mod env;
 mod grain;
 mod menu;
 mod pages;
+mod panel;
 mod parts;
 mod settings;
 mod sidebar;
@@ -58,6 +59,7 @@ fn main() -> ExitCode {
         move |cx| {
             gpui_kit::init(cx);
             dialogs::init(cx);
+            panel::init(cx);
             let family = load_font(cx);
             Theme::update(cx, |theme| theme.font_family = family.clone());
 

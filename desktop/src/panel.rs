@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use openboard_core::TaskItem;
@@ -293,7 +294,7 @@ pub fn panel(workspace: &Workspace, palette: &Palette, window: &Window, cx: &mut
         .child(parts::icon("chevron", 10.0, fg.alpha(0.6)))
         .child(small(format!("{}-{}", project.map(|p| p.key.as_str()).unwrap_or(""), task.number).into()));
 
-    let title_focused = panel.title.read(cx).focus_handle().is_focused(window);
+    let title_focused = panel.title.read(cx).focus_handle(cx).is_focused(window);
     let title = div()
         .id("panel-title")
         .rounded(px(6.0))

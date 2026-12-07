@@ -54,6 +54,8 @@ pub struct Options {
     pub today: Option<Date>,
     /// `OPENBOARD_RELOAD_LOG`: satu baris Unix ms per frame setelah reload dari polling.
     pub reload_log: Option<PathBuf>,
+    /// `OPENBOARD_TASK`: `OB-7`, `OB-7/history`, atau `OB-7/notes`; task terpilih sejak start.
+    pub task: Option<String>,
 }
 
 pub struct Config {
@@ -85,6 +87,7 @@ impl Config {
             project_key: var("OPENBOARD_PROJECT").map(|v| v.trim().to_string()),
             today,
             reload_log: var("OPENBOARD_RELOAD_LOG").map(PathBuf::from),
+            task: var("OPENBOARD_TASK").map(|v| v.trim().to_string()),
         };
         Ok(Config {
             store,
