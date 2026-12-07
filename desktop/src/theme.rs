@@ -1,4 +1,4 @@
-//! Warna app: port dari `linux/src/ui.rs` (`Rgb`, `theme_colors`, `stylesheet`) tanpa grain dan CSS.
+//! Warna app: port dari `linux/src/ui.rs` (`Rgb`, `theme_colors`, `stylesheet`) tanpa CSS; grain di `grain.rs`.
 //! Mode gelap jadi parameter, bukan thread-local seperti di app GTK.
 
 use gpui_kit::{Background, Rgba, linear_color_stop, linear_gradient};
@@ -92,12 +92,17 @@ pub struct Palette {
     /// Border: hitam atau putih dengan alpha 0.10.
     pub border: Rgba,
     pub accent: Rgb,
+    /// Kekuatan grain (permil) di window dan di halaman; 0 berarti tanpa grain. Angkanya sama
+    /// dengan `stylesheet` GTK: window `theme_grain x 10`, halaman setengahnya dan hanya bila ada wash.
+    pub window_grain: i64,
+    pub page_grain: i64,
 }
 
 impl Palette {
     /// Angka sama dengan `stylesheet` di app GTK (dan `ThemeBackground` di Mac): sidebar mengambil
     /// gradient sebesar 0.25 + 0.55 x intensity, halaman wash 0.22 x intensity.
     pub fn new(project: Option<&Project>, dark: bool) -> Palette {
+        let percent = project.map(|p| p.theme_grain.clamp(0, 100)).unwrap_or(0);
         let (colors, mode, intensity) = match project {
             Some(p) => (theme_colors(p, dark), p.theme_mode, p.theme_intensity.clamp(0, 100) as f64 / 100.0),
             None => (vec![Rgb::gray(0.5)], ThemeMode::Auto, 0.0),
@@ -134,6 +139,8 @@ impl Palette {
             card: if dark { Rgb::gray(0.12) } else { Rgb::gray(1.0) },
             border: if dark { Rgb::gray(1.0).alpha(0.10) } else { Rgb::gray(0.0).alpha(0.10) },
             accent: Rgb::token("blue", dark),
+            window_grain: percent * 10,
+            page_grain: if wash > 0.0 { percent * 5 } else { 0 },
         }
     }
 

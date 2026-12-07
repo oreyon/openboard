@@ -4,6 +4,10 @@
 param(
     [Parameter(Mandatory = $true)][string]$Out,
     [ValidateSet('light', 'dark')][string]$Appearance = 'light',
+    # Diteruskan ke OPENBOARD_VIEW, OPENBOARD_PROJECT (key), dan OPENBOARD_TODAY (YYYY-MM-DD).
+    [ValidateSet('', 'home', 'overview', 'board', 'list', 'modules', 'labels', 'archived')][string]$View = '',
+    [string]$Project,
+    [string]$Today,
     [string]$Store,
     [string]$Exe
 )
@@ -30,12 +34,9 @@ Add-Type -Namespace ObShot -Name Win -MemberDefinition @'
 $work = Join-Path ([System.IO.Path]::GetTempPath()) ("ob-shot-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 $log = Join-Path $work 'start.log'
-$seed = $null
-if (-not $Store) {
-    # Tanpa -Store: store baru berisi sample data.
-    $Store = Join-Path $work 'store.sqlite'
-    $seed = Join-Path $repo 'samples\sample-data.json'
-}
+# Sample data hanya dimuat ke store yang masih kosong, jadi -Store berisi data tidak tersentuh.
+$seed = Join-Path $repo 'samples\sample-data.json'
+if (-not $Store) { $Store = Join-Path $work 'store.sqlite' }
 
 $p = $null
 try {
@@ -46,7 +47,10 @@ try {
     $psi.EnvironmentVariables['OPENBOARD_STORE'] = $Store
     $psi.EnvironmentVariables['OPENBOARD_APPEARANCE'] = $Appearance
     $psi.EnvironmentVariables['OPENBOARD_STARTUP_LOG'] = $log
-    if ($seed) { $psi.EnvironmentVariables['OPENBOARD_SEED'] = $seed }
+    $psi.EnvironmentVariables['OPENBOARD_SEED'] = $seed
+    if ($View) { $psi.EnvironmentVariables['OPENBOARD_VIEW'] = $View }
+    if ($Project) { $psi.EnvironmentVariables['OPENBOARD_PROJECT'] = $Project }
+    if ($Today) { $psi.EnvironmentVariables['OPENBOARD_TODAY'] = $Today }
     $p = [System.Diagnostics.Process]::Start($psi)
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()

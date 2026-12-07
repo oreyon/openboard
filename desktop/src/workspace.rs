@@ -65,6 +65,7 @@ pub struct Workspace {
     pub new_task: Option<NewTask>,
     /// Mode gelap dan accent yang terakhir diterapkan ke `Theme` gpui-component.
     applied_theme: Option<(bool, String)>,
+    grain: crate::grain::GrainCache,
     _appearance_observer: Subscription,
     _poll: Option<Task<()>>,
 }
@@ -131,6 +132,7 @@ impl Workspace {
             card_bounds: CardBounds::default(),
             new_task: None,
             applied_theme: None,
+            grain: Default::default(),
             _appearance_observer: observer,
             _poll: None,
         };
@@ -455,7 +457,10 @@ impl Render for Workspace {
         let sidebar = self.sidebar_shown(window).then(|| sidebar::sidebar(self, &palette, cx));
         // Halaman tidak `h_full`: margin vertikal ditambah `h_full` membuat bawahnya terpotong;
         // tinggi datang dari stretch di flex row.
+        let window_grain = self.grain.tile(palette.side_dark, palette.window_grain).map(crate::grain::layer);
+        let page_grain = self.grain.tile(palette.dark, palette.page_grain).map(crate::grain::layer);
         let page = div()
+            .relative()
             .flex_1()
             .min_w(px(0.0))
             .my_2()
@@ -468,6 +473,7 @@ impl Render for Workspace {
             .border_1()
             .border_color(palette.border)
             .text_color(palette.page_fg.rgba())
+            .children(page_grain)
             .child(pages::page(self, &palette, cx));
         // Sidebar disembunyikan: halaman diberi margin kiri 8 px (`.ob-page.ob-full`).
         let page = if sidebar.is_none() { page.ml_2() } else { page };
@@ -478,6 +484,7 @@ impl Render for Workspace {
             .text_size(px(13.0))
             .bg(palette.window_background())
             .relative()
+            .children(window_grain)
             .children(sidebar)
             .child(page)
             .children(dialogs::overlays(self, &palette, cx))
