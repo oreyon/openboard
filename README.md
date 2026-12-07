@@ -5,25 +5,27 @@
 <h1 align="center">OpenBoard</h1>
 
 <p align="center"><b>Plan. Organize. Execute.</b><br>
-A small, native project manager for one person, on your Mac, with room for your AI agents.</p>
+A small, native project manager for one person, on Mac, Windows, and Linux, with room for your AI agents.</p>
 
 <p align="center">
   <a href="https://github.com/igorsyrbu/openboard/releases/latest/download/OpenBoard.dmg">Download for Mac</a> ·
-  <a href="#build-from-source">Build from source</a> ·
+  <a href="#windows-and-linux">Windows and Linux</a> ·
+  <a href="#build-from-source-mac">Build from source</a> ·
   <a href="https://igorsyrbu.github.io/openboard/">Website</a>
 </p>
 
 <p align="center"><img src="site/shared/shots/readme-board.webp" alt="OpenBoard: a project's board in Kanban, with its modules and labels in the sidebar on a lavender theme." width="900"></p>
 
-No accounts, no cloud, no seats. Your data stays in one file on your Mac, and you can export it as
-JSON whenever you like.
+No accounts, no cloud, no seats. Your data stays in one file on your computer, and you can export it
+as JSON whenever you like.
 
 | The whole app | CPU when idle | Memory when idle | Accounts to make |
 | --- | --- | --- | --- |
 | 3.6 MB | 0.03% | 45 MB | 0 |
 
-Measured on a MacBook Air (M1, 16 GB) with sample data: the installed app (agent command included),
-then CPU and memory a minute after launch with the window open.
+These are the Mac app's numbers, measured on a MacBook Air (M1, 16 GB) with sample data: the
+installed app (agent command included), then CPU and memory a minute after launch with the window
+open. The Windows and Linux numbers are in [desktop/README.md](desktop/README.md).
 
 ## Features
 
@@ -112,7 +114,7 @@ Notes are Markdown, formatted as you type; the line with the caret shows its mar
 swipe on the sidebar goes to the next project. Right-click a project or a pin to move it. The app
 icon is chosen in Settings.
 
-## Build from source
+## Build from source (Mac)
 
 Requirements: macOS 15 or later, the Xcode Command Line Tools (`xcode-select --install`), and
 Rust (`brew install rustup && rustup default stable`). Xcode itself isn't needed.
@@ -142,12 +144,14 @@ Agents use the same names and rules as the app, and archive instead of delete. T
 ## How it's built
 
 ```text
-SwiftUI app (Sources/OpenBoard)
-   |  generated Swift bindings (UniFFI)
+SwiftUI app (Sources/OpenBoard)        GPUI app (desktop/): Windows and Linux
+   |  generated Swift bindings (UniFFI)   |  Rust, by path
 Rust core (core/): models, rules, SQLite, export and import, the agent command
 ```
 
-Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite`. The website is in
+Data lives in `~/Library/Application Support/OpenBoard/OpenBoard.sqlite` on a Mac,
+`~/.local/share/OpenBoard/OpenBoard.sqlite` on Linux, and `%LOCALAPPDATA%\OpenBoard\OpenBoard.sqlite`
+on Windows. The website is in
 [site/](site/README.md). The second half of [AGENTS.md](AGENTS.md) is the map of the code and its
 rules, for people and agents changing it.
 
