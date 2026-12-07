@@ -8,11 +8,16 @@ use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::*;
-use openboard_core::{Lane, Module, Project, ProjectStore, TaskItem, TaskLabel};
+use std::path::PathBuf;
+
+use openboard_core::{CoreError, Lane, Module, Pin, PinKind, Project, ProjectStore, TaskItem, TaskLabel, TaskStatus};
 
 use crate::assets;
 use crate::board;
-use crate::env::Appearance;
+use crate::dates::Clock;
+use crate::env::{self, Appearance, Options};
+use crate::settings::Settings;
+use crate::state::{Filter, View};
 use crate::theme::{Palette, Rgb};
 
 pub struct Workspace {
@@ -20,13 +25,35 @@ pub struct Workspace {
     pub projects: Vec<Project>,
     /// Id project yang tampil.
     pub pid: String,
+    pub view: View,
+    /// Work items sebagai List, bukan Kanban.
+    pub list: bool,
+    pub filter: Filter,
+    /// Id task yang terbuka di panel.
+    pub selected: Option<String>,
     pub lanes: Vec<Lane>,
+    /// Task project yang tampil.
     pub tasks: Vec<TaskItem>,
+    /// Task semua project (untuk Home): `project_id -> tasks`.
+    pub all_tasks: HashMap<String, Vec<TaskItem>>,
+    /// Task archived project yang tampil.
+    pub archived: Vec<TaskItem>,
     pub labels: Vec<TaskLabel>,
     pub modules: Vec<Module>,
+    pub pins: Vec<Pin>,
+    pub settings: Settings,
+    settings_path: Option<PathBuf>,
+    /// Pesan error store terakhir; F2.2 menampilkannya.
+    pub error: Option<String>,
+    pub clock: Clock,
     /// `PRAGMA data_version` saat terakhir reload; berubah hanya bila koneksi lain menulis.
     version: i64,
     appearance: Appearance,
+    /// `OPENBOARD_APPEARANCE` bila diisi; mengalahkan settings dan tidak ikut disimpan.
+    appearance_override: Option<Appearance>,
+    reload_log: Option<PathBuf>,
+    /// Polling baru saja reload; frame berikutnya dicatat di `reload_log`.
+    polled: bool,
     font_family: SharedString,
     /// Bounds card per lane dari prepaint terakhir, urut seperti di layar: `lane_id -> [(task_id, bounds)]`.
     pub card_bounds: CardBounds,
@@ -51,26 +78,43 @@ pub struct DraggedCard {
     pub title: String,
 }
 
+#[allow(dead_code)]
 impl Workspace {
     pub fn new(
         store: Arc<ProjectStore>,
-        appearance: Appearance,
+        options: Options,
         font_family: SharedString,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
         // Ikut sistem saat sistem berubah; yang dipaksa lewat env tidak terpengaruh.
         let observer = cx.observe_window_appearance(window, |_, _, cx| cx.notify());
+        let settings = Settings::load(options.settings_path.as_deref());
+        let appearance = options.appearance.unwrap_or(Appearance::from_setting(settings.appearance));
         let mut workspace = Workspace {
             store,
             projects: Vec::new(),
-            pid: String::new(),
+            pid: settings.project.clone(),
+            view: options.view.unwrap_or_default(),
+            list: options.list.unwrap_or(settings.list),
+            filter: Filter::default(),
+            selected: None,
             lanes: Vec::new(),
             tasks: Vec::new(),
+            all_tasks: HashMap::new(),
+            archived: Vec::new(),
             labels: Vec::new(),
             modules: Vec::new(),
+            pins: Vec::new(),
+            settings,
+            settings_path: options.settings_path,
+            error: None,
+            clock: Clock::new(options.today),
             version: 0,
             appearance,
+            appearance_override: options.appearance,
+            reload_log: options.reload_log,
+            polled: false,
             font_family,
             card_bounds: CardBounds::default(),
             new_task: None,
@@ -78,36 +122,154 @@ impl Workspace {
             _poll: None,
         };
         workspace.reload();
+        if let Some(key) = &options.project_key
+            && let Some(project) = workspace.projects.iter().find(|p| p.key.eq_ignore_ascii_case(key))
+            && project.id != workspace.pid
+        {
+            workspace.pid = project.id.clone();
+            workspace.reload();
+        }
         workspace
     }
 
-    /// Baca ulang semua dari store, sama dengan `App::reload` di app GTK.
+    /// Baca ulang semua dari store, sama dengan `App::reload` di app GTK. Render tidak
+    /// pernah query store, jadi semua yang dibutuhkan halaman dibaca di sini.
     pub fn reload(&mut self) {
-        let log = |what: &str, error: openboard_core::CoreError| {
-            eprintln!("openboard-desktop: tidak bisa membaca {what}: {error}");
-        };
-        self.projects = self.store.projects(false).unwrap_or_else(|e| {
-            log("project", e);
-            Vec::new()
-        });
+        fn read<T: Default>(error: &mut Option<String>, what: &str, result: Result<T, CoreError>) -> T {
+            result.unwrap_or_else(|e| {
+                error.get_or_insert(format!("Couldn't read {what}: {e}"));
+                T::default()
+            })
+        }
+        let mut first_error: Option<String> = None;
+        let e = &mut first_error;
+        self.projects = read(e, "projects", self.store.projects(false));
         if !self.projects.iter().any(|p| p.id == self.pid) {
             self.pid = self.projects.first().map(|p| p.id.clone()).unwrap_or_default();
         }
         let pid = self.pid.clone();
-        self.lanes = self.store.lanes(pid.clone()).unwrap_or_default();
-        self.tasks = self.store.tasks(pid.clone()).unwrap_or_default();
-        self.labels = self.store.labels(pid.clone()).unwrap_or_default();
-        self.modules = self.store.modules(pid).unwrap_or_default();
+        let mut all_tasks = HashMap::new();
+        for project in &self.projects {
+            let tasks: Vec<TaskItem> = read(e, "work items", self.store.tasks(project.id.clone()));
+            all_tasks.insert(project.id.clone(), tasks);
+        }
+        self.all_tasks = all_tasks;
+        self.tasks = self.all_tasks.get(&pid).cloned().unwrap_or_default();
+        self.lanes = read(e, "lanes", self.store.lanes(pid.clone()));
+        self.labels = read(e, "labels", self.store.labels(pid.clone()));
+        self.modules = read(e, "modules", self.store.modules(pid.clone()));
+        self.pins = read(e, "pins", self.store.pins(pid.clone()));
+        self.archived = read(e, "archived work items", self.store.archived_tasks(pid));
         self.version = self.store.data_version().unwrap_or(0);
+        if let Some(id) = &self.selected
+            && !self.tasks.iter().any(|t| &t.id == id)
+        {
+            self.selected = None;
+        }
+        if first_error.is_some() {
+            self.error = first_error;
+        }
     }
 
-    pub fn select(&mut self, pid: String, cx: &mut Context<Self>) {
-        if pid == self.pid {
-            return;
-        }
-        self.pid = pid;
+    /// Satu-satunya jalan menulis ke store: sukses berarti reload, gagal berarti pesan error.
+    pub fn act<T>(&mut self, result: Result<T, CoreError>, cx: &mut Context<Self>) -> Option<T> {
+        let value = match result {
+            Ok(value) => {
+                self.error = None;
+                Some(value)
+            }
+            Err(error) => {
+                self.error = Some(error.to_string());
+                None
+            }
+        };
         self.reload();
         cx.notify();
+        value
+    }
+
+    pub fn save_settings(&mut self) {
+        self.settings.project = self.pid.clone();
+        self.settings.save(self.settings_path.as_deref());
+    }
+
+    /// Appearance di Settings; tidak berlaku selama `OPENBOARD_APPEARANCE` diisi.
+    pub fn set_appearance(&mut self, value: u8, cx: &mut Context<Self>) {
+        self.settings.appearance = value;
+        self.appearance = self.appearance_override.unwrap_or(Appearance::from_setting(value));
+        self.save_settings();
+        cx.notify();
+    }
+
+    pub fn go(&mut self, view: View, cx: &mut Context<Self>) {
+        self.view = view;
+        self.filter = Filter::default();
+        cx.notify();
+    }
+
+    pub fn open_project(&mut self, pid: String, cx: &mut Context<Self>) {
+        if self.pid != pid {
+            self.pid = pid;
+            self.selected = None;
+            self.filter = Filter::default();
+            self.reload();
+        }
+        if matches!(self.view, View::Archived | View::Home) {
+            self.view = View::Items;
+        }
+        self.save_settings();
+        cx.notify();
+    }
+
+    pub fn select(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.selected = id;
+        cx.notify();
+    }
+
+    /// Tampilkan work item dari project mana pun di board-nya.
+    pub fn open_task(&mut self, task: &TaskItem, cx: &mut Context<Self>) {
+        self.pid = task.project_id.clone();
+        self.view = View::Items;
+        self.filter = Filter::default();
+        self.selected = Some(task.id.clone());
+        self.reload();
+        self.save_settings();
+        cx.notify();
+    }
+
+    /// Tampilkan board dengan `filter` aktif.
+    pub fn show_items(&mut self, filter: Filter, cx: &mut Context<Self>) {
+        self.view = View::Items;
+        self.filter = filter;
+        cx.notify();
+    }
+
+    pub fn toggle_pin(&mut self, kind: PinKind, id: &str, pinned: bool, cx: &mut Context<Self>) {
+        if pinned {
+            self.act(self.store.unpin_item(kind, id.to_string()), cx);
+        } else {
+            self.act(self.store.pin_item(kind, id.to_string()).map(|_| ()), cx);
+        }
+    }
+
+    pub fn set_list(&mut self, list: bool, cx: &mut Context<Self>) {
+        self.list = list;
+        self.settings.list = list;
+        self.save_settings();
+        cx.notify();
+    }
+
+    /// Card di lane yang tampil: lolos filter, dan untuk lane Done hanya yang selesai dalam
+    /// `settings.done` hari terakhir (0 menampilkan semua).
+    pub fn shown(&self, lane: &Lane) -> Vec<&TaskItem> {
+        let days = self.settings.done;
+        let cutoff =
+            (lane.status == TaskStatus::Done && days > 0).then(|| self.clock.now_ms() - days * 24 * 60 * 60 * 1000);
+        self.tasks
+            .iter()
+            .filter(|t| t.lane_id == lane.id && self.filter.matches(t))
+            .filter(|t| cutoff.is_none_or(|cutoff| t.completed_at.is_none_or(|at| at >= cutoff)))
+            .collect()
     }
 
     /// Cek `data_version` tiap detik. Polling ini sengaja ada (app Mac dan GTK juga begitu),
@@ -127,25 +289,29 @@ impl Workspace {
         let version = self.store.data_version().unwrap_or(self.version);
         if version != self.version {
             self.reload();
+            self.polled = true;
             cx.notify();
         }
     }
 
-    /// Card dijatuhkan di lane: index mengikuti aturan app GTK, yaitu sebelum card pertama
-    /// yang titik tengahnya di bawah pointer, dihitung tanpa card yang di-drag.
+    /// Card dijatuhkan di lane: posisinya sebelum card pertama yang titik tengahnya di bawah
+    /// pointer, dihitung tanpa card yang di-drag. Dengan filter aktif card yang tampil hanya
+    /// sebagian lane, jadi index dihitung di lane utuh seperti app GTK.
     pub fn drop_card(&mut self, card: &DraggedCard, lane_id: &str, pointer_y: Pixels, cx: &mut Context<Self>) {
-        let index = self.card_bounds.borrow().get(lane_id).map_or(0, |cards| {
+        let next = self.card_bounds.borrow().get(lane_id).and_then(|cards| {
             cards
                 .iter()
                 .filter(|(id, _)| *id != card.id)
-                .take_while(|(_, bounds)| bounds.center().y < pointer_y)
-                .count()
+                .find(|(_, bounds)| bounds.center().y >= pointer_y)
+                .map(|(id, _)| id.clone())
         });
-        if let Err(error) = self.store.move_task(card.id.clone(), lane_id.to_string(), index as u32) {
-            eprintln!("openboard-desktop: tidak bisa memindahkan task: {error}");
-        }
-        self.reload();
-        cx.notify();
+        let whole: Vec<&String> =
+            self.tasks.iter().filter(|t| t.lane_id == lane_id && t.id != card.id).map(|t| &t.id).collect();
+        let index = match next {
+            Some(next) => whole.iter().position(|id| **id == next).unwrap_or(whole.len()),
+            None => whole.len(),
+        };
+        self.act(self.store.move_task(card.id.clone(), lane_id.to_string(), index as u32), cx);
     }
 
     /// Buka field "New task" di bawah lane dan fokuskan.
@@ -173,12 +339,10 @@ impl Workspace {
         if title.is_empty() {
             return;
         }
-        match self.store.create_task(new_task.lane_id.clone(), title, false) {
-            Ok(_) => state.update(cx, |state, cx| state.clean(window, cx)),
-            Err(error) => eprintln!("openboard-desktop: tidak bisa membuat task: {error}"),
+        let lane_id = new_task.lane_id.clone();
+        if self.act(self.store.create_task(lane_id, title, false), cx).is_some() {
+            state.update(cx, |state, cx| state.clean(window, cx));
         }
-        self.reload();
-        cx.notify();
     }
 
     /// Escape atau blur. Aman dipanggil berkali-kali.
@@ -300,7 +464,7 @@ impl Workspace {
                 .rounded_full()
                 .cursor_pointer()
                 .hover(|style| style.bg(fg.alpha(0.08)))
-                .on_click(cx.listener(move |this, _, _, cx| this.select(id.clone(), cx)))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_project(id.clone(), cx)))
                 .child(inner);
             let dot = if current { dot.bg(fg.alpha(0.12)) } else { dot };
             dot.test_support()
@@ -311,6 +475,13 @@ impl Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Frame yang menampilkan hasil reload dari polling: dicatat untuk mengukur jeda agent ke layar.
+        // Ditulis langsung di render, bukan `on_next_frame`, supaya test headless ikut menguji.
+        if std::mem::take(&mut self.polled)
+            && let Some(path) = &self.reload_log
+        {
+            env::append_reload_log(path);
+        }
         let palette = Palette::new(self.project(), self.is_dark(window));
         let sidebar = self.sidebar(&palette, cx);
         // Halaman tidak `h_full`: margin vertikal ditambah `h_full` membuat bawahnya terpotong;

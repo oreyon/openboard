@@ -6,9 +6,16 @@ use gpui_kit::{
     AnyWindowHandle, AppContext, Bounds, ElementId, ElementInputHandler, Entity, Point, ScrollDelta, TestAppContext,
     Window, WindowBounds, WindowOptions, point, px, size,
 };
-use openboard_core::{ImportMode, ProjectStore, TaskItem};
+use openboard_core::{ImportMode, ProjectStore, TaskItem, TaskStatus};
 
-use crate::env::Appearance;
+use std::sync::Arc;
+use std::time::Duration;
+
+use jiff::Timestamp;
+use jiff::civil::date;
+use jiff::tz::TimeZone;
+
+use crate::env::{Appearance, Options};
 use crate::workspace::Workspace;
 
 const SAMPLE: &str = include_str!("../../samples/sample-data.json");
@@ -18,14 +25,30 @@ fn open(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<Workspace>) {
 }
 
 fn open_sized(cx: &mut TestAppContext, width: f32, height: f32) -> (AnyWindowHandle, Entity<Workspace>) {
-    cx.update(gpui_kit::init);
     let store = ProjectStore::open(":memory:".into()).expect("store memory");
     store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    open_with(cx, store, options(), width, height)
+}
+
+/// Options test: terang, hari tetap 2026-11-18, tanpa file settings.
+fn options() -> Options {
+    Options { appearance: Some(Appearance::Light), today: Some(date(2026, 11, 18)), ..Options::default() }
+}
+
+fn open_with(
+    cx: &mut TestAppContext,
+    store: Arc<ProjectStore>,
+    options: Options,
+    width: f32,
+    height: f32,
+) -> (AnyWindowHandle, Entity<Workspace>) {
+    cx.update(gpui_kit::init);
     cx.update(|cx| {
         let bounds = Bounds { origin: Point::default(), size: size(px(width), px(height)) };
-        let options = WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
-        let (window, workspace) = gpui_kit::open_window(options, cx, |window, cx| {
-            cx.new(|cx| Workspace::new(store, Appearance::Light, "Segoe UI".into(), window, cx))
+        let window_options =
+            WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
+        let (window, workspace) = gpui_kit::open_window(window_options, cx, |window, cx| {
+            cx.new(|cx| Workspace::new(store, options, "Segoe UI".into(), window, cx))
         })
         .expect("buka window test");
         (window, workspace)
@@ -260,4 +283,63 @@ fn ime_composition_commits(cx: &mut TestAppContext) {
         let ws = workspace.read(cx);
         assert!(ws.store.tasks(ws.pid.clone()).unwrap().iter().any(|t| t.title == "日本" && t.lane_id == lane));
     });
+}
+
+/// Task Done yang selesai lebih dari 30 hari sebelum "hari ini" hilang dari lane; `done=0` menampilkannya.
+#[gpui_kit::test]
+fn done_window_hides_old(cx: &mut TestAppContext) {
+    let store = ProjectStore::open(":memory:".into()).expect("store memory");
+    store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    let project = store.projects(false).unwrap().remove(0);
+    let done = store.lanes(project.id.clone()).unwrap().into_iter().find(|l| l.status == TaskStatus::Done).unwrap();
+    let task = store.create_task(done.id.clone(), "Finished long ago".into(), false).unwrap();
+    let completed = task.completed_at.expect("task di lane Done punya completed_at");
+    let finished = Timestamp::from_millisecond(completed).unwrap().to_zoned_datetime(TimeZone::system()).date();
+    let shown = |workspace: &Workspace| workspace.shown(&done).iter().any(|t| t.id == task.id);
+
+    // Masih dalam 30 hari: tampil.
+    let near = Options { today: Some(finished.checked_add(jiff::ToSpan::days(29)).unwrap()), ..options() };
+    let (_, workspace) = open_with(cx, store.clone(), near, 3000.0, 1000.0);
+    cx.update(|cx| assert!(shown(workspace.read(cx))));
+
+    let far = Options { today: Some(finished.checked_add(jiff::ToSpan::days(40)).unwrap()), ..options() };
+    let (_, workspace) = open_with(cx, store, far, 3000.0, 1000.0);
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.pid, project.id);
+        assert!(!shown(ws), "task Done lama masih tampil");
+    });
+    workspace.update(cx, |ws, _| ws.settings.done = 0);
+    cx.update(|cx| assert!(shown(workspace.read(cx)), "done=0 harus menampilkan semua"));
+}
+
+/// Koneksi kedua (agent) menulis ke file store; polling 1 detik me-reload workspace.
+#[gpui_kit::test]
+fn agent_change_reloads(cx: &mut TestAppContext) {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let folder = std::env::temp_dir().join(format!("openboard-desktop-test-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("store.sqlite").to_string_lossy().to_string();
+    let store = ProjectStore::open(path.clone()).expect("store file");
+    store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    let log = folder.join("reload.log");
+    let opts = Options { reload_log: Some(log.clone()), ..options() };
+    let (handle, workspace) = open_with(cx, store, opts, 3000.0, 1000.0);
+    workspace.update(cx, |ws, cx| ws.start_polling(cx));
+    let lane = cx.update(|cx| workspace.read(cx).lanes[0].id.clone());
+
+    let agent = ProjectStore::open(path).expect("koneksi kedua");
+    let task = agent.create_task(lane, "From the agent".into(), false).unwrap();
+    cx.update(|cx| assert!(!workspace.read(cx).tasks.iter().any(|t| t.id == task.id)));
+
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.update(|cx| assert!(workspace.read(cx).tasks.iter().any(|t| t.id == task.id), "task agent belum muncul"));
+    step(cx, handle, |_, _| ());
+    step(cx, handle, |_, _| ());
+    let lines = std::fs::read_to_string(&log).unwrap_or_default();
+    drop(agent);
+    drop(workspace);
+    let _ = std::fs::remove_dir_all(&folder);
+    assert_eq!(lines.lines().count(), 1, "reload log: {lines:?}");
 }

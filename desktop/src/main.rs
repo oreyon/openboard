@@ -4,7 +4,10 @@
 
 mod assets;
 mod board;
+mod dates;
 mod env;
+mod settings;
+mod state;
 mod theme;
 #[cfg(test)]
 mod ui_tests;
@@ -63,7 +66,7 @@ fn main() -> ExitCode {
                     window.on_next_frame(move |_, _| env::write_startup_log(&path));
                 }
                 cx.new(|cx| {
-                    let mut workspace = Workspace::new(store, config.appearance, family, window, cx);
+                    let mut workspace = Workspace::new(store, config.options, family, window, cx);
                     workspace.start_polling(cx);
                     workspace
                 })

@@ -6,6 +6,7 @@ use gpui_kit::*;
 use openboard_core::{Lane, Priority, TaskItem, TaskKind, TaskStatus};
 
 use crate::assets;
+use crate::dates;
 use crate::theme::{Palette, Rgb};
 use crate::workspace::{DraggedCard, Workspace};
 
@@ -19,7 +20,7 @@ pub fn color(text: &str, dark: bool) -> Rgb {
 pub fn board(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
     let key = workspace.project().map(|p| p.key.clone()).unwrap_or_default();
     let lanes = workspace.lanes.iter().map(|lane| {
-        let tasks: Vec<&TaskItem> = workspace.tasks.iter().filter(|t| t.lane_id == lane.id).collect();
+        let tasks: Vec<&TaskItem> = workspace.shown(lane);
         lane_column(workspace, palette, &key, lane, &tasks, cx).into_any_element()
     });
     let lanes: Vec<AnyElement> = lanes.collect();
@@ -188,7 +189,7 @@ fn card(workspace: &Workspace, palette: &Palette, key: &str, task: &TaskItem) ->
         let icon = svg().path(assets::ui_path("cube")).size(px(11.0)).text_color(dim);
         chips.push(chip(palette).child(icon).child(module.name.clone()).into_any_element());
     }
-    if let Some(due) = task.due_date.as_deref().and_then(short_date) {
+    if let Some(due) = task.due_date.as_deref().and_then(dates::short_date) {
         let icon = svg().path(assets::ui_path("calendar")).size(px(11.0)).text_color(dim);
         chips.push(chip(palette).child(icon).child(due).into_any_element());
     }
@@ -287,28 +288,5 @@ fn status_icon(status: TaskStatus, dark: bool) -> AnyElement {
             .bg(Rgb::token("indigo", dark).rgba())
             .child(svg().path(assets::ui_path("check")).size(px(10.0)).text_color(Rgb::gray(1.0).rgba()))
             .into_any_element(),
-    }
-}
-
-/// `2026-12-07` jadi `Dec 7`.
-fn short_date(date: &str) -> Option<String> {
-    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    let mut parts = date.split('-');
-    let (_, month, day) = (parts.next()?, parts.next()?, parts.next()?);
-    let month: usize = month.parse().ok()?;
-    let day: u32 = day.parse().ok()?;
-    Some(format!("{} {day}", MONTHS.get(month.checked_sub(1)?)?))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::short_date;
-
-    #[::core::prelude::v1::test]
-    fn short_dates() {
-        assert_eq!(short_date("2026-12-07").as_deref(), Some("Dec 7"));
-        assert_eq!(short_date("2026-01-31").as_deref(), Some("Jan 31"));
-        assert_eq!(short_date("2026-13-01"), None);
-        assert_eq!(short_date("nonsense"), None);
     }
 }

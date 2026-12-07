@@ -1,9 +1,14 @@
 //! Kontrak env prototype. Nama variabel dipakai kartu lain, jangan diubah.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use jiff::civil::Date;
 use openboard_core::{ImportMode, ProjectStore};
+
+use crate::dates;
+use crate::settings::Settings;
+use crate::state::View;
 
 /// `OPENBOARD_APPEARANCE`: paksa terang atau gelap, atau ikut sistem.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,13 +26,41 @@ impl Appearance {
             _ => Appearance::System,
         }
     }
+
+    /// Nilai `appearance` di settings: 0 sistem, 1 terang, 2 gelap.
+    pub fn from_setting(value: u8) -> Appearance {
+        match value {
+            1 => Appearance::Light,
+            2 => Appearance::Dark,
+            _ => Appearance::System,
+        }
+    }
+}
+
+/// Nilai env yang mengalahkan settings untuk satu sesi dan tidak ikut disimpan.
+/// `Workspace::new` menerimanya utuh supaya test bisa mengatur semuanya.
+#[derive(Clone, Debug, Default)]
+pub struct Options {
+    /// File settings; `None` untuk store `:memory:`.
+    pub settings_path: Option<PathBuf>,
+    /// `OPENBOARD_APPEARANCE`.
+    pub appearance: Option<Appearance>,
+    /// `OPENBOARD_VIEW`, dengan `list` mengalahkan mode list dari settings.
+    pub view: Option<View>,
+    pub list: Option<bool>,
+    /// `OPENBOARD_PROJECT`: key project.
+    pub project_key: Option<String>,
+    /// `OPENBOARD_TODAY`: hari tetap, jam di akhir hari itu.
+    pub today: Option<Date>,
+    /// `OPENBOARD_RELOAD_LOG`: satu baris Unix ms per frame setelah reload dari polling.
+    pub reload_log: Option<PathBuf>,
 }
 
 pub struct Config {
     pub store: String,
     pub seed: Option<PathBuf>,
-    pub appearance: Appearance,
     pub startup_log: Option<PathBuf>,
+    pub options: Options,
 }
 
 impl Config {
@@ -35,11 +68,29 @@ impl Config {
         let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
         // Pengaman F1: tanpa store eksplisit app tidak pernah menyentuh data asli.
         let store = var("OPENBOARD_STORE").ok_or("OPENBOARD_STORE kosong; isi dengan path SQLite di $TEMP")?;
+        let view = var("OPENBOARD_VIEW");
+        let today = match var("OPENBOARD_TODAY") {
+            Some(day) => Some(dates::parse_day(&day).ok_or(format!("OPENBOARD_TODAY bukan YYYY-MM-DD: {day}"))?),
+            None => None,
+        };
+        let options = Options {
+            settings_path: Settings::path_for(&store),
+            appearance: var("OPENBOARD_APPEARANCE").map(|v| Appearance::parse(Some(&v))),
+            view: view.as_deref().and_then(View::parse),
+            list: view.as_deref().and_then(|v| match v.trim() {
+                "board" => Some(false),
+                "list" => Some(true),
+                _ => None,
+            }),
+            project_key: var("OPENBOARD_PROJECT").map(|v| v.trim().to_string()),
+            today,
+            reload_log: var("OPENBOARD_RELOAD_LOG").map(PathBuf::from),
+        };
         Ok(Config {
             store,
             seed: var("OPENBOARD_SEED").map(PathBuf::from),
-            appearance: Appearance::parse(var("OPENBOARD_APPEARANCE").as_deref()),
             startup_log: var("OPENBOARD_STARTUP_LOG").map(PathBuf::from),
+            options,
         })
     }
 }
@@ -55,10 +106,26 @@ pub fn seed_if_empty(store: &ProjectStore, seed: &PathBuf) -> Result<(), String>
     Ok(())
 }
 
+fn unix_ms() -> u128 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)
+}
+
 /// Tulis waktu sekarang (Unix milidetik) ke `OPENBOARD_STARTUP_LOG`.
 pub fn write_startup_log(path: &PathBuf) {
-    let millis = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    if let Err(error) = std::fs::write(path, millis.to_string()) {
+    if let Err(error) = std::fs::write(path, unix_ms().to_string()) {
+        eprintln!("openboard-desktop: gagal menulis {}: {error}", path.display());
+    }
+}
+
+/// Tambah satu baris waktu sekarang (Unix milidetik) ke `OPENBOARD_RELOAD_LOG`.
+pub fn append_reload_log(path: &Path) {
+    use std::io::Write;
+    let result = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut file| writeln!(file, "{}", unix_ms()));
+    if let Err(error) = result {
         eprintln!("openboard-desktop: gagal menulis {}: {error}", path.display());
     }
 }
