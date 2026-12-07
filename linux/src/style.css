@@ -1,5 +1,5 @@
 /* Colors come from named colors that ui::stylesheet writes in front of this file. Classes carry an ob- prefix: desktop themes style .card, .sidebar, .title. */
-/* Windows names the same font "Inter Variable Text". */
+/* "Inter Variable Text" is the same font in Pango's own Windows backend (assets.rs, when fontconfig fails). */
 window, popover { font-family: "Inter Variable", "Inter Variable Text", Inter, "Segoe UI", sans-serif; }
 window.ob-ob { background: linear-gradient(135deg, @win_a, @win_b, @win_c); color: @page_fg; font-size: 13px; }
 window.ob-dialog-ob { background: @page_bg; color: @page_fg; font-size: 13px; }

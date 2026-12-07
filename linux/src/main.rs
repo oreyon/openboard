@@ -647,7 +647,14 @@ fn main() -> glib::ExitCode {
         // Safe here for the same reason.
         unsafe { std::env::set_var("GTK_CSD", "0") };
     }
-    #[cfg(not(windows))]
+    // Cairo has no use for the GPU, and getting it ready takes 0.2 s of every start.
+    #[cfg(windows)]
+    if std::env::var_os("GSK_RENDERER").is_some_and(|renderer| renderer == "cairo")
+        && std::env::var_os("GDK_DISABLE").is_none()
+    {
+        // Safe here for the same reason.
+        unsafe { std::env::set_var("GDK_DISABLE", "gl:vulkan:d3d11:d3d12") };
+    }
     assets::load_font();
     // Every window, dialogs too, carries the app id, so the desktop file and window rules match.
     glib::set_prgname(Some("io.github.igorsyrbu.OpenBoard"));
