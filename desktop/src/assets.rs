@@ -1,0 +1,117 @@
+//! Asset app: icon UI kecil (SVG stroke di grid 16), icon project dari `linux/src/icons.rs`
+//! (Phosphor, grid 256), dan sisanya diteruskan ke asset bawaan gpui-kit untuk icon komponen.
+
+use std::borrow::Cow;
+
+use gpui_kit::{AssetSource, Result, SharedString};
+
+use crate::phosphor;
+
+/// Awalan path icon project: `project-icon/<nama SF Symbol>.svg`.
+const PROJECT: &str = "project-icon/";
+/// Awalan path icon UI: `ob/<nama>.svg`.
+const UI: &str = "ob/";
+
+pub struct AppAssets {
+    kit: gpui_kit::assets::Assets,
+}
+
+impl AppAssets {
+    pub fn new() -> AppAssets {
+        AppAssets { kit: gpui_kit::assets::Assets::new("") }
+    }
+}
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<Cow<'static, [u8]>>> {
+        if let Some(name) = path.strip_prefix(PROJECT).and_then(|p| p.strip_suffix(".svg")) {
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><path fill="#000" d="{}"/></svg>"##,
+                symbol(name)
+            );
+            return Ok(Some(Cow::Owned(svg.into_bytes())));
+        }
+        if let Some(name) = path.strip_prefix(UI).and_then(|p| p.strip_suffix(".svg")) {
+            return Ok(ui_icon(name).map(|body| {
+                let svg = format!(
+                    r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">{body}</svg>"##
+                );
+                Cow::Owned(svg.into_bytes())
+            }));
+        }
+        self.kit.load(path)
+    }
+
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        self.kit.list(path)
+    }
+}
+
+/// Path SVG untuk nama SF Symbol, sama dengan `ui::symbol` di app GTK: nama lama tanpa `.fill`
+/// dicoba juga, dan nama yang tidak dikenal jadi folder.
+pub fn symbol(name: &str) -> &'static str {
+    let find = |name: &str| phosphor::SYMBOLS.iter().find(|(sf, _)| *sf == name).map(|(_, path)| *path);
+    find(name)
+        .or_else(|| find(&format!("{name}.fill")))
+        .or_else(|| name.strip_suffix(".fill").and_then(find))
+        .or_else(|| find("folder.fill"))
+        .unwrap_or_default()
+}
+
+/// Icon project berupa emoji (karakter non-ASCII pertama), bukan nama SF Symbol.
+pub fn is_emoji(icon: &str) -> bool {
+    icon.chars().next().is_some_and(|c| !c.is_ascii())
+}
+
+/// Path asset icon project. Project tanpa icon memakai folder, seperti app GTK.
+pub fn project_icon_path(icon: &str) -> SharedString {
+    let name = if icon.is_empty() { "folder.fill" } else { icon };
+    format!("{PROJECT}{name}.svg").into()
+}
+
+/// Path asset icon UI.
+pub fn ui_path(name: &str) -> SharedString {
+    format!("{UI}{name}.svg").into()
+}
+
+/// Isi SVG icon UI, disederhanakan dari icon Cairo di `linux/src/ui.rs`.
+fn ui_icon(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "home" => r#"<path d="M2.5 7.2 8 2.8l5.5 4.4V13a.6.6 0 0 1-.6.6H10V9.8H6v3.8H3.1a.6.6 0 0 1-.6-.6z"/>"#,
+        "grid" => {
+            r#"<rect x="2.5" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="9" y="2.5" width="4.5" height="4.5" rx="1"/><rect x="2.5" y="9" width="4.5" height="4.5" rx="1"/><rect x="9" y="9" width="4.5" height="4.5" rx="1"/>"#
+        }
+        "layers" => r#"<path d="M8 2.2 14 5.2 8 8.2 2 5.2z"/><path d="M2 8.2l6 3 6-3"/><path d="M2 11.2l6 3 6-3"/>"#,
+        "cube" => r#"<path d="M8 1.8 13.5 4.9v6.2L8 14.2 2.5 11.1V4.9z"/><path d="M2.5 4.9 8 8l5.5-3.1M8 8v6.2"/>"#,
+        "tag" => r#"<path d="M2.2 2.2h5.4l6.2 6.2-5.4 5.4-6.2-6.2z"/><circle cx="5.2" cy="5.2" r="1"/>"#,
+        "calendar" => {
+            r#"<rect x="2" y="3" width="12" height="11" rx="2"/><path d="M2 6.6h12M5.4 1.6v2.8M10.6 1.6v2.8"/>"#
+        }
+        "check" => r#"<path d="M4.2 8.4l2.5 2.5 5.1-5.6" stroke-width="2.2"/>"#,
+        "kind-task" => r#"<rect x="2" y="2" width="12" height="12" rx="3.2"/><path d="M5.2 8.2l2 2 3.8-4.2"/>"#,
+        "kind-bug" => {
+            r#"<rect x="4.6" y="5" width="6.8" height="9" rx="3.4"/><path d="M6 2.6 7 5M10 2.6 9 5M4.6 8.4H2M14 8.4h-2.6M4.6 11.6 2.6 13.2M11.4 11.6l2 1.6"/>"#
+        }
+        "kind-feature" => r#"<path d="M8 1.8l1.6 4.6L14.2 8l-4.6 1.6L8 14.2l-1.6-4.6L1.8 8l4.6-1.6z"/>"#,
+        "kind-improvement" => r#"<circle cx="8" cy="8" r="6"/><path d="M8 11V5M5.5 7.5 8 5l2.5 2.5"/>"#,
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn project_icons_resolve() {
+        let assets = AppAssets::new();
+        let star = assets.load(&project_icon_path("star")).unwrap().unwrap();
+        assert!(String::from_utf8_lossy(&star).contains(symbol("star.fill")));
+        // Nama yang tidak dikenal dan icon kosong jadi folder.
+        assert_eq!(symbol("tidak.ada"), symbol("folder.fill"));
+        assert!(!symbol("folder.fill").is_empty());
+        assert!(assets.load(&ui_path("home")).unwrap().is_some());
+        assert!(is_emoji("🚀"));
+        assert!(!is_emoji("star.fill"));
+    }
+}

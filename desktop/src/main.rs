@@ -2,9 +2,18 @@
 // Di release tidak ada jendela console di belakang app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assets;
+mod board;
 mod env;
 mod theme;
+#[cfg(test)]
+mod ui_tests;
 mod workspace;
+
+/// Path SVG icon project yang sama dengan app GTK, dipakai langsung (tidak disalin).
+#[allow(dead_code)]
+#[path = "../../linux/src/icons.rs"]
+mod phosphor;
 
 use std::borrow::Cow;
 use std::process::ExitCode;
@@ -36,27 +45,33 @@ fn main() -> ExitCode {
         }
     };
 
-    gpui_kit::application().with_quit_mode(QuitMode::LastWindowClosed).run(move |cx| {
-        gpui_kit::init(cx);
-        let family = load_font(cx);
-        Theme::update(cx, |theme| theme.font_family = family.clone());
+    gpui_kit::application().with_assets(assets::AppAssets::new()).with_quit_mode(QuitMode::LastWindowClosed).run(
+        move |cx| {
+            gpui_kit::init(cx);
+            let family = load_font(cx);
+            Theme::update(cx, |theme| theme.font_family = family.clone());
 
-        let options = WindowOptions {
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.0), px(800.0)), cx))),
-            titlebar: Some(TitlebarOptions { title: Some("OpenBoard".into()), ..Default::default() }),
-            ..Default::default()
-        };
-        let startup_log = config.startup_log.clone();
-        gpui_kit::open_window(options, cx, |window, cx| {
-            if let Some(path) = startup_log {
-                // Frame pertama: dipakai F1.2 untuk mengukur waktu start.
-                window.on_next_frame(move |_, _| env::write_startup_log(&path));
-            }
-            cx.new(|cx| Workspace::new(store, config.appearance, family, window, cx))
-        })
-        .expect("gagal membuka window");
-        cx.activate(true);
-    });
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.0), px(800.0)), cx))),
+                titlebar: Some(TitlebarOptions { title: Some("OpenBoard".into()), ..Default::default() }),
+                ..Default::default()
+            };
+            let startup_log = config.startup_log.clone();
+            gpui_kit::open_window(options, cx, |window, cx| {
+                if let Some(path) = startup_log {
+                    // Frame pertama: dipakai F1.2 untuk mengukur waktu start.
+                    window.on_next_frame(move |_, _| env::write_startup_log(&path));
+                }
+                cx.new(|cx| {
+                    let mut workspace = Workspace::new(store, config.appearance, family, window, cx);
+                    workspace.start_polling(cx);
+                    workspace
+                })
+            })
+            .expect("gagal membuka window");
+            cx.activate(true);
+        },
+    );
     ExitCode::SUCCESS
 }
 
