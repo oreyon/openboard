@@ -28,7 +28,7 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
         return if workspace.view == View::Home {
             column(head_only(palette, "home", "Home"), home::page(workspace, palette, cx))
         } else {
-            welcome(palette)
+            welcome(palette, cx)
         };
     };
     match workspace.view {
@@ -212,8 +212,8 @@ fn shell(
     div().flex_1().min_h(px(0.0)).flex().flex_col().child(head).children(toolbar).child(body).into_any_element()
 }
 
-/// Tanpa project: kalimat sambutan di tengah. Tombol New project menyusul di F4.
-fn welcome(palette: &Palette) -> AnyElement {
+/// Tanpa project: kalimat sambutan dan tombol New project di tengah.
+fn welcome(palette: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     div()
         .id("page-welcome")
         .flex_1()
@@ -225,6 +225,11 @@ fn welcome(palette: &Palette) -> AnyElement {
         .child(div().font_weight(FontWeight::BOLD).text_size(px(26.0)).child("No projects yet"))
         .child(
             div().text_color(palette.page_fg.alpha(0.6)).child("A project holds a board, its modules, and its labels."),
+        )
+        .child(
+            parts::primary("welcome-new-project", "New project", palette.accent)
+                .on_click(cx.listener(|this, _, window, cx| this.open_project_form(None, window, cx)))
+                .test_support(),
         )
         .test_support()
         .into_any_element()

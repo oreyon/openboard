@@ -12,6 +12,7 @@ use gpui_kit::*;
 use openboard_core::Project;
 
 use crate::assets;
+use crate::dialogs::Dialog;
 use crate::emoji::{self, CATEGORIES};
 use crate::phosphor;
 use crate::theme::Palette;
@@ -56,8 +57,6 @@ impl Picker {
 #[derive(Clone, PartialEq)]
 pub enum IconTarget {
     Project(String),
-    /// Dipakai form New Project (F4.7).
-    #[allow(dead_code)]
     Draft,
 }
 
@@ -167,7 +166,11 @@ impl Workspace {
             IconTarget::Project(id) => {
                 self.edit_project_now(&id, |project| project.icon = icon.to_string(), cx);
             }
-            IconTarget::Draft => {}
+            IconTarget::Draft => {
+                if let Some(Dialog::Project(form)) = &mut self.dialog {
+                    form.draft.icon = icon.to_string();
+                }
+            }
         }
         cx.notify();
     }

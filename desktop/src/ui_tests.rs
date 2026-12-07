@@ -544,10 +544,11 @@ fn sidebar_opens_every_view(cx: &mut TestAppContext) {
             assert!(window.find(name("page", view.slug())).visible(), "page-{} tidak terlihat", view.slug());
         });
     }
-    // Archived dibuka lewat menu project di header: Change Icon…, Edit Theme…, Move right,
-    // Archived work items, Archive project.
+    // Archived dibuka lewat menu project di header: Change Icon…, Edit Theme…, Project Settings…,
+    // Move right, Archived work items.
     step(cx, handle, |window, cx| window.click("project-menu", cx));
     step(cx, handle, |window, _| assert!(window.find("popup-menu").visible()));
+    step(cx, handle, |window, cx| window.press("down", cx));
     step(cx, handle, |window, cx| window.press("down", cx));
     step(cx, handle, |window, cx| window.press("down", cx));
     step(cx, handle, |window, cx| window.press("down", cx));
@@ -2764,4 +2765,164 @@ fn theme_editor_unchanged_saves_nothing(cx: &mut TestAppContext) {
     assert!(!picker_open(&workspace, cx));
     assert_eq!(stored_project(&workspace, cx), before, "editor tanpa perubahan menulis store");
     assert!(cx.update(|cx| workspace.read(cx).preview.is_none()));
+}
+
+/// Form project yang terbuka: judul, name, key.
+fn project_form(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Option<(&'static str, String, String)> {
+    cx.update(|cx| match &workspace.read(cx).dialog {
+        Some(crate::dialogs::Dialog::Project(form)) => {
+            Some((form.title(), form.name.read(cx).value().to_string(), form.key.read(cx).value().to_string()))
+        }
+        _ => None,
+    })
+}
+
+fn project_names(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| workspace.read(cx).store.projects(false).unwrap().into_iter().map(|p| p.name).collect())
+}
+
+#[gpui_kit::test]
+fn project_form_creates(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let before = project_names(&workspace, cx).len();
+    step(cx, handle, |window, cx| window.press("ctrl-shift-n", cx));
+    assert_eq!(project_form(&workspace, cx), Some(("New project", String::new(), String::new())));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert_eq!(project_form(&workspace, cx), None);
+
+    step(cx, handle, |window, cx| window.click("new-project", cx));
+    // Nama kosong ditolak core: error tampil dan form tetap terbuka.
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    assert!(cx.update(|cx| workspace.read(cx).error.is_some()));
+    step(cx, handle, |window, cx| window.click("error-ok", cx));
+    step(cx, handle, |window, cx| window.input("Roket Baru", cx));
+    step(cx, handle, |window, cx| window.click("form-key", cx));
+    step(cx, handle, |window, cx| window.input("RKT", cx));
+    // Lebih dari lima karakter tidak masuk.
+    step(cx, handle, |window, cx| window.input("XYZ", cx));
+    assert_eq!(project_form(&workspace, cx).unwrap().2, "RKTXY");
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    assert_eq!(project_form(&workspace, cx), None);
+    let project = stored_project(&workspace, cx);
+    assert_eq!((project.name.as_str(), project.key.as_str()), ("Roket Baru", "RKTXY"));
+    assert_eq!((project.icon.as_str(), project.theme_intensity), ("folder", 50));
+    assert_eq!(project.color, crate::parts::TOKENS[before % crate::parts::TOKENS.len()]);
+    assert_eq!(project_names(&workspace, cx).len(), before + 1);
+}
+
+#[gpui_kit::test]
+fn project_form_edits(cx: &mut TestAppContext) {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let folder = std::env::temp_dir().join(format!("openboard-desktop-form-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("store.sqlite").to_string_lossy().to_string();
+    let store = ProjectStore::open(path.clone()).expect("store file");
+    store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    let (handle, workspace) = open_with(cx, store, options(), 3000.0, 1000.0);
+    let before = stored_project(&workspace, cx);
+    // Project Settings… item ketiga.
+    pick(cx, handle, "project-menu".into(), 3);
+    assert_eq!(project_form(&workspace, cx), Some(("Project settings", before.name.clone(), before.key.clone())));
+
+    // Agent mengubah icon selama form terbuka: Save tidak menimpanya.
+    let agent = ProjectStore::open(path).expect("koneksi kedua");
+    let mut edited = before.clone();
+    edited.icon = "bolt.fill".into();
+    agent.update_project(edited).unwrap();
+
+    step(cx, handle, |window, cx| window.press("ctrl-a", cx));
+    step(cx, handle, |window, cx| window.input("Nama baru", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert_eq!(project_form(&workspace, cx), None, "Enter di name tidak menyimpan");
+    let stored = stored_project(&workspace, cx);
+    assert_eq!((stored.name.as_str(), stored.icon.as_str()), ("Nama baru", "bolt.fill"));
+    assert_eq!(stored.key, before.key);
+    drop(agent);
+    drop(workspace);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui_kit::test]
+fn project_form_picks_icon_and_theme(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let first = stored_project(&workspace, cx);
+    step(cx, handle, |window, cx| window.press("ctrl-shift-n", cx));
+    step(cx, handle, |window, cx| window.input("Warna", cx));
+    step(cx, handle, |window, cx| window.click("form-icon", cx));
+    step(cx, handle, |window, cx| window.click("pick-bolt.fill", cx));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(!picker_open(&workspace, cx));
+    assert!(project_form(&workspace, cx).is_some(), "Escape ikut menutup form");
+    step(cx, handle, |window, cx| window.click("form-theme", cx));
+    step(cx, handle, |window, cx| window.click("theme-swatch-#0090FF", cx));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    // Draft belum disimpan: project lama tidak tersentuh.
+    assert_eq!(stored_project(&workspace, cx), first);
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    let project = stored_project(&workspace, cx);
+    assert_eq!((project.name.as_str(), project.icon.as_str()), ("Warna", "bolt.fill"));
+    assert_eq!(project.theme_colors.first().map(String::as_str), Some("#0090FF"));
+    assert!(cx.update(|cx| workspace.read(cx).preview.is_none()), "preview tertinggal setelah Create");
+}
+
+#[gpui_kit::test]
+fn project_form_cancel_restores_theme(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let before = stored_project(&workspace, cx);
+    let preview = |cx: &mut TestAppContext| {
+        cx.update(|cx| workspace.read(cx).preview.as_ref().and_then(|p| p.theme_colors.first().cloned()))
+    };
+    for close in ["cancel", "escape"] {
+        pick(cx, handle, "project-menu".into(), 3);
+        step(cx, handle, |window, cx| window.click("form-theme", cx));
+        step(cx, handle, |window, cx| window.click("theme-swatch-#0090FF", cx));
+        step(cx, handle, |window, cx| window.press("escape", cx));
+        assert_eq!(preview(cx).as_deref(), Some("#0090FF"), "preview hilang selama form terbuka");
+        // Editor dibuka dan ditutup lagi tanpa perubahan: preview tetap.
+        step(cx, handle, |window, cx| window.click("form-theme", cx));
+        step(cx, handle, |window, cx| window.press("escape", cx));
+        assert_eq!(preview(cx).as_deref(), Some("#0090FF"));
+        if close == "cancel" {
+            step(cx, handle, |window, cx| window.click("dialog-cancel", cx));
+        } else {
+            step(cx, handle, |window, cx| window.press("escape", cx));
+        }
+        assert_eq!(project_form(&workspace, cx), None, "{close} tidak menutup form");
+        assert!(cx.update(|cx| workspace.read(cx).preview.is_none()), "preview tertinggal ({close})");
+        assert_eq!(stored_project(&workspace, cx), before);
+    }
+}
+
+#[gpui_kit::test]
+fn project_menu_deletes(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let doomed = stored_project(&workspace, cx);
+    let before = project_names(&workspace, cx).len();
+    // Delete project… item terakhir: Change Icon…, Edit Theme…, Project Settings…, Move right,
+    // Archived work items, Archive project.
+    pick(cx, handle, "project-menu".into(), 7);
+    step(cx, handle, |window, cx| window.click("dialog-cancel", cx));
+    assert_eq!(project_names(&workspace, cx).len(), before);
+    pick(cx, handle, "project-menu".into(), 7);
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    let names = project_names(&workspace, cx);
+    assert_eq!(names.len(), before - 1);
+    assert!(!names.contains(&doomed.name));
+    assert_ne!(stored_project(&workspace, cx).id, doomed.id);
+}
+
+#[gpui_kit::test]
+fn welcome_opens_project_form(cx: &mut TestAppContext) {
+    let store = ProjectStore::open(":memory:".into()).expect("store memory");
+    let (handle, workspace) = open_with(cx, store, options(), 3000.0, 1000.0);
+    step(cx, handle, |window, cx| window.click("welcome-new-project", cx));
+    assert_eq!(project_form(&workspace, cx).map(|f| f.0), Some("New project"));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    // Home kosong punya tombol yang sama.
+    step(cx, handle, |window, cx| window.press("ctrl-0", cx));
+    step(cx, handle, |window, cx| window.click("home-new-project", cx));
+    step(cx, handle, |window, cx| window.input("Pertama", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert_eq!(project_names(&workspace, cx), ["Pertama"]);
+    assert_eq!(stored_project(&workspace, cx).name, "Pertama");
 }

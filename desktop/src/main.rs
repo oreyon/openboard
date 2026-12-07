@@ -22,6 +22,7 @@ mod pages;
 mod panel;
 mod parts;
 mod pickers;
+mod project_form;
 mod settings;
 mod shortcuts;
 mod sidebar;

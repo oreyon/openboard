@@ -9,6 +9,7 @@ use gpui_kit::*;
 
 use crate::forms::{self, TaskForm};
 use crate::parts;
+use crate::project_form::{self, ProjectForm};
 use crate::theme::{Palette, Rgb};
 use crate::workspace::Workspace;
 
@@ -30,11 +31,11 @@ pub fn init(cx: &mut App) {
 type OnText = Rc<dyn Fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)>;
 type OnOk = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 
-#[allow(dead_code)]
 pub enum Dialog {
     Prompt { title: SharedString, input: Entity<InputState>, on_ok: OnText, _subscription: Subscription },
     Confirm { message: SharedString, detail: SharedString, action: SharedString, on_ok: OnOk, focus: FocusHandle },
     NewTask(Box<TaskForm>),
+    Project(Box<ProjectForm>),
 }
 
 impl Dialog {
@@ -44,6 +45,7 @@ impl Dialog {
             Dialog::Prompt { input, .. } => input.read(cx).focus_handle(cx),
             Dialog::Confirm { focus, .. } => focus.clone(),
             Dialog::NewTask(form) => form.title.read(cx).focus_handle(cx),
+            Dialog::Project(form) => form.name.read(cx).focus_handle(cx),
         }
     }
 }
@@ -70,13 +72,16 @@ impl Workspace {
                 this.submit_dialog(window, cx);
             }
         });
-        self.dialog =
-            Some(Dialog::Prompt { title: title.into(), input, on_ok: Rc::new(on_ok), _subscription: subscription });
+        self.set_dialog(Some(Dialog::Prompt {
+            title: title.into(),
+            input,
+            on_ok: Rc::new(on_ok),
+            _subscription: subscription,
+        }));
         cx.notify();
     }
 
     /// Konfirmasi dengan tombol Cancel dan `action`; `on_ok` hanya jalan lewat tombol `action`.
-    #[allow(dead_code)]
     pub fn confirm(
         &mut self,
         message: impl Into<SharedString>,
@@ -88,25 +93,33 @@ impl Workspace {
     ) {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        self.dialog = Some(Dialog::Confirm {
+        self.set_dialog(Some(Dialog::Confirm {
             message: message.into(),
             detail: detail.into(),
             action: action.into(),
             on_ok: Rc::new(on_ok),
             focus,
-        });
+        }));
         cx.notify();
     }
 
     /// Tampilkan pesan error; sama dengan store yang gagal lewat `act`.
-    #[allow(dead_code)]
     pub fn show_error(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         self.error = Some(message.into());
         cx.notify();
     }
 
+    /// Ganti dialog yang terbuka. Preview tema milik form project ikut hilang bersamanya.
+    pub fn set_dialog(&mut self, dialog: Option<Dialog>) {
+        if matches!(self.dialog, Some(Dialog::Project(_))) {
+            self.preview = None;
+        }
+        self.dialog = dialog;
+    }
+
     pub fn close_dialog(&mut self, cx: &mut Context<Self>) {
-        if self.dialog.take().is_some() {
+        if self.dialog.is_some() {
+            self.set_dialog(None);
             self.refocus = true;
             cx.notify();
         }
@@ -145,6 +158,10 @@ impl Workspace {
             }
             Some(Dialog::NewTask(_)) => {
                 self.submit_task_form(window, cx);
+                return;
+            }
+            Some(Dialog::Project(_)) => {
+                self.submit_project_form(cx);
                 return;
             }
             None => return,
@@ -200,6 +217,16 @@ pub fn overlays(
                 .child(forms::task_form(workspace, form, palette, cx))
                 .child(buttons(palette, "Create", cx));
             out.push(backdrop("dialog-backdrop", panel(palette, 520.0, body)).into_any_element());
+        }
+        Some(Dialog::Project(form)) => {
+            let body = div()
+                .id("dialog")
+                .key_context(CONTEXT)
+                .on_action(cx.listener(|this, _: &Escape, _, cx| this.close_dialog(cx)))
+                .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
+                .child(project_form::project_form(form, palette, cx))
+                .child(buttons(palette, form.action(), cx));
+            out.push(backdrop("dialog-backdrop", panel(palette, 440.0, body)).into_any_element());
         }
         None => {}
     }

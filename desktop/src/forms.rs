@@ -50,7 +50,7 @@ impl Workspace {
                 this.submit_task_form(window, cx);
             }
         });
-        self.dialog = Some(Dialog::NewTask(Box::new(TaskForm {
+        self.set_dialog(Some(Dialog::NewTask(Box::new(TaskForm {
             title,
             notes,
             due,
@@ -59,7 +59,7 @@ impl Workspace {
             priority: parts::PRIOS[parts::PRIOS.len() - 1],
             module: None,
             _subscription: subscription,
-        })));
+        }))));
         cx.notify();
     }
 

@@ -17,6 +17,7 @@ use gpui_kit::*;
 use openboard_core::{Project, ThemeMode};
 
 use crate::assets;
+use crate::dialogs::Dialog;
 use crate::pickers::Picker;
 use crate::theme::{Palette, Rgb};
 use crate::theme_edit::{
@@ -43,7 +44,6 @@ const DIAL: f32 = 76.0;
 pub enum ThemeTarget {
     Project(String),
     /// Dipakai form New Project (F4.7): perubahan ditulis ke form, tidak ke store.
-    #[allow(dead_code)]
     Draft,
 }
 
@@ -159,6 +159,13 @@ fn local(bounds: Bounds<Pixels>, position: Point<Pixels>) -> (f64, f64) {
     (f32::from(at.x) as f64, f32::from(at.y) as f64)
 }
 
+fn copy_theme(from: Project, to: &mut Project) {
+    to.theme_colors = from.theme_colors;
+    to.theme_mode = from.theme_mode;
+    to.theme_intensity = from.theme_intensity;
+    to.theme_grain = from.theme_grain;
+}
+
 impl Workspace {
     /// Buka editor tema untuk `project` di `anchor`, mengganti picker yang terbuka.
     pub fn open_theme_editor(
@@ -183,32 +190,37 @@ impl Workspace {
             areas: Rc::default(),
         });
         let focus = editor.read(cx).focus.clone();
-        self.preview = None;
+        // Draft form project: preview dari sesi editor sebelumnya tetap tampil.
+        if matches!(editor.read(cx).target, ThemeTarget::Project(_)) {
+            self.preview = None;
+        }
         self.picker = Some(Picker::Theme(editor));
         window.focus(&focus, cx);
         cx.notify();
     }
 
-    /// Editor ditutup: preview selalu hilang; perubahan pada project tersimpan ditulis, empat
-    /// field tema saja, ke project yang tersimpan saat ini.
+    /// Editor ditutup. Project tersimpan: preview hilang dan perubahan ditulis, empat field tema
+    /// saja, ke project yang tersimpan saat ini. Draft form: perubahan masuk ke form dan preview
+    /// tetap sampai form ditutup.
     pub fn close_theme_editor(&mut self, editor: &Entity<ThemeEditor>, cx: &mut Context<Self>) {
         self.preview = None;
         let editor = editor.read(cx);
-        let Some(changed) = editor.draft.changed().cloned() else { return };
-        match editor.target.clone() {
+        let (target, changed) = (editor.target.clone(), editor.draft.changed().cloned());
+        match target {
             ThemeTarget::Project(id) => {
-                self.edit_project_now(
-                    &id,
-                    |project| {
-                        project.theme_colors = changed.theme_colors;
-                        project.theme_mode = changed.theme_mode;
-                        project.theme_intensity = changed.theme_intensity;
-                        project.theme_grain = changed.theme_grain;
-                    },
-                    cx,
-                );
+                let Some(changed) = changed else { return };
+                self.edit_project_now(&id, |project| copy_theme(changed, project), cx);
             }
-            ThemeTarget::Draft => {}
+            ThemeTarget::Draft => {
+                let Some(Dialog::Project(form)) = &mut self.dialog else { return };
+                if let Some(changed) = changed {
+                    copy_theme(changed, &mut form.draft);
+                    form.previewing = true;
+                }
+                if form.previewing {
+                    self.preview = Some(form.draft.clone());
+                }
+            }
         }
     }
 }

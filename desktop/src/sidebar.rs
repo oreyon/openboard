@@ -224,7 +224,7 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
 }
 
 /// Menu satu project untuk dot di bawah dan tombol `dots` di header halaman.
-/// Project Settings, Export, dan Delete menyusul di F4.
+/// Export menyusul di F4.8.
 pub fn project_items(workspace: &Workspace, project: &Project) -> Vec<MenuItem> {
     let mut items = Vec::new();
     let (pid, icon) = (project.id.clone(), project.icon.clone());
@@ -240,6 +240,11 @@ pub fn project_items(workspace: &Workspace, project: &Project) -> Vec<MenuItem> 
         let anchor = point(x, window.mouse_position().y);
         let project = ws.projects.iter().find(|p| p.id == target.id).cloned().unwrap_or_else(|| target.clone());
         ws.open_theme_editor(ThemeTarget::Project(project.id.clone()), project, anchor, window, cx);
+    }));
+    let target = project.clone();
+    items.push(MenuItem::new("Project Settings…", move |ws: &mut Workspace, window, cx| {
+        let project = ws.projects.iter().find(|p| p.id == target.id).cloned().unwrap_or_else(|| target.clone());
+        ws.open_project_form(Some(project), window, cx);
     }));
     let at = workspace.projects.iter().position(|p| p.id == project.id).unwrap_or(0);
     let count = workspace.projects.len();
@@ -260,6 +265,20 @@ pub fn project_items(workspace: &Workspace, project: &Project) -> Vec<MenuItem> 
     items.push(MenuItem::new("Archive project", move |ws: &mut Workspace, _, cx| {
         ws.act(ws.store.set_project_archived(pid.clone(), true), cx);
     }));
+    let (pid, name) = (project.id.clone(), project.name.clone());
+    items.push(MenuItem::new("Delete project…", move |ws: &mut Workspace, window, cx| {
+        let pid = pid.clone();
+        ws.confirm(
+            format!("Delete “{name}”?"),
+            "The project and all of its work items are deleted. This can't be undone.",
+            "Delete",
+            move |ws, _, cx| {
+                ws.act(ws.store.delete_project(pid.clone()), cx);
+            },
+            window,
+            cx,
+        );
+    }));
     items
 }
 
@@ -267,7 +286,7 @@ pub fn project_items(workspace: &Workspace, project: &Project) -> Vec<MenuItem> 
 fn project_dots(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> Div {
     let fg = palette.sidebar_fg;
     let weak = cx.weak_entity();
-    let dots = workspace.projects.iter().map(|project| {
+    let dots = workspace.projects.iter().enumerate().map(|(index, project)| {
         let current = project.id == workspace.pid;
         let inner: AnyElement = if !current {
             let tint = if project.color.is_empty() { fg } else { Rgb::token(&project.color, palette.side_dark) };
@@ -276,7 +295,11 @@ fn project_dots(workspace: &Workspace, palette: &Palette, cx: &mut Context<Works
             parts::project_tile(project, 16.0, fg.rgba())
         };
         let id = project.id.clone();
-        let tip: SharedString = project.name.clone().into();
+        let tip: SharedString = if index < 9 {
+            format!("{} (Alt {})", project.name, index + 1).into()
+        } else {
+            project.name.clone().into()
+        };
         let dot = div()
             .id(SharedString::from(format!("project-{}", project.id)))
             .flex()
@@ -292,5 +315,17 @@ fn project_dots(workspace: &Workspace, palette: &Palette, cx: &mut Context<Works
         let dot = if current { dot.bg(fg.alpha(0.12)) } else { dot };
         menu::context(dot.test_support(), weak.clone(), project_items(workspace, project))
     });
-    div().flex().flex_none().justify_center().items_center().gap_1().pt_2().children(dots)
+    let add = parts::icon_button("new-project", "plus", fg)
+        .tooltip(|window, cx| Tooltip::new("New project (Ctrl Shift N)").build(window, cx))
+        .on_click(cx.listener(|this, _, window, cx| this.open_project_form(None, window, cx)))
+        .test_support();
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .pt_2()
+        // Tempat tombol gear (F4.9), selebar tombol plus supaya dot tetap di tengah.
+        .child(div().w(px(24.0)).flex_none())
+        .child(div().flex_1().min_w(px(0.0)).flex().flex_wrap().justify_center().gap_1().children(dots))
+        .child(add)
 }
