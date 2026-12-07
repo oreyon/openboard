@@ -79,7 +79,7 @@ The first build compiles about 500 crates.
 
 | Variable | Meaning |
 |---|---|
-| `OPENBOARD_STORE` | SQLite file to open. Required: the prototype never opens the real store. |
+| `OPENBOARD_STORE` | SQLite file to open. Unset or blank opens the real store the `openboard` command uses; set it when trying things out. |
 | `OPENBOARD_SEED` | Export file imported when the store has no projects (e.g. `samples/sample-data.json`). |
 | `OPENBOARD_APPEARANCE` | `light`, `dark`, or unset to follow the system. |
 | `OPENBOARD_STARTUP_LOG` | File that gets the Unix time in ms of the first frame. |

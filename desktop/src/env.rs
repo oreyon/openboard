@@ -1,4 +1,4 @@
-//! Kontrak env prototype. Nama variabel dipakai kartu lain, jangan diubah.
+//! Kontrak env app. Nama variabel dipakai kartu lain, jangan diubah.
 
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -98,9 +98,18 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Config, String> {
-        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
-        // Pengaman F1: tanpa store eksplisit app tidak pernah menyentuh data asli.
-        let store = var("OPENBOARD_STORE").ok_or("OPENBOARD_STORE kosong; isi dengan path SQLite di $TEMP")?;
+        Config::from_vars(|name| std::env::var(name).ok(), openboard_core::cli::default_store)
+    }
+
+    /// Sumber env dan store default disuntikkan supaya test tidak menyentuh data asli.
+    /// Nilai kosong atau hanya spasi dianggap tidak diisi.
+    pub fn from_vars(
+        var: impl Fn(&str) -> Option<String>,
+        default_store: impl FnOnce() -> String,
+    ) -> Result<Config, String> {
+        let var = |name: &str| var(name).filter(|v| !v.trim().is_empty());
+        // Hanya dipanggil tanpa override: `default_store` bisa menyalin data nama lama app.
+        let store = var("OPENBOARD_STORE").unwrap_or_else(default_store);
         let view = var("OPENBOARD_VIEW");
         let today = match var("OPENBOARD_TODAY") {
             Some(day) => Some(dates::parse_day(&day).ok_or(format!("OPENBOARD_TODAY bukan YYYY-MM-DD: {day}"))?),
@@ -181,6 +190,26 @@ mod tests {
         assert_eq!(Appearance::parse(Some("dark")), Appearance::Dark);
         assert_eq!(Appearance::parse(Some("auto")), Appearance::System);
         assert_eq!(Appearance::parse(None), Appearance::System);
+    }
+
+    #[test]
+    fn config_defaults_to_real_store() {
+        // Variabel yang hanya spasi sama dengan tidak diisi.
+        for value in [None, Some(""), Some("  ")] {
+            let config =
+                Config::from_vars(|_| value.map(String::from), || "C:/x/OpenBoard.sqlite".to_string()).unwrap();
+            assert_eq!(config.store, "C:/x/OpenBoard.sqlite");
+            assert_eq!(config.options.store, Some(PathBuf::from("C:/x/OpenBoard.sqlite")));
+            assert_eq!(config.options.settings_path, Some(Path::new("C:/x").join("settings")));
+        }
+    }
+
+    #[test]
+    fn config_store_env_wins() {
+        let var = |name: &str| (name == "OPENBOARD_STORE").then(|| "C:/y/other.sqlite".to_string());
+        let config = Config::from_vars(var, || panic!("store default tidak boleh dipanggil")).unwrap();
+        assert_eq!(config.store, "C:/y/other.sqlite");
+        assert_eq!(config.options.settings_path, Some(Path::new("C:/y").join("settings")));
     }
 
     #[test]

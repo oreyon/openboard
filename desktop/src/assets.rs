@@ -1,4 +1,4 @@
-//! Asset app: icon UI kecil (SVG stroke di grid 16), icon project dari `linux/src/icons.rs`
+//! Asset app: icon UI kecil (SVG stroke di grid 16), icon project dari `phosphor.rs`
 //! (Phosphor, grid 256), dan sisanya diteruskan ke asset bawaan gpui-kit untuk icon komponen.
 
 use std::borrow::Cow;

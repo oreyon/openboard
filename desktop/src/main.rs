@@ -1,4 +1,5 @@
-//! OpenBoard di GPUI: prototype F1. Hanya jalan dengan `OPENBOARD_STORE` supaya store asli aman.
+//! OpenBoard di GPUI. Satu executable: window tanpa argumen, command `openboard` dengan argumen.
+//! Store default sama dengan command dan app GTK; `OPENBOARD_STORE` mengalahkannya.
 // Di release tidak ada jendela console di belakang app.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -20,6 +21,8 @@ mod pages;
 mod palette;
 mod panel;
 mod parts;
+/// Path SVG icon project (Phosphor, grid 256).
+mod phosphor;
 mod pickers;
 mod project_form;
 mod settings;
@@ -35,10 +38,6 @@ mod transfer;
 mod ui_tests;
 mod workspace;
 
-/// Path SVG icon project yang sama dengan app GTK, dipakai langsung (tidak disalin).
-#[path = "../../linux/src/icons.rs"]
-mod phosphor;
-
 use std::borrow::Cow;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -51,9 +50,14 @@ use crate::env::Config;
 use crate::workspace::Workspace;
 
 /// Inter yang sama dengan app GTK (SIL OFL).
-const INTER: &[u8] = include_bytes!("../../linux/fonts/InterVariable.ttf");
+const INTER: &[u8] = include_bytes!("../assets/fonts/InterVariable.ttf");
 
 fn main() -> ExitCode {
+    // Argumen berarti command agent: selesai tanpa membuka window (di semua OS).
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if !args.is_empty() {
+        std::process::exit(openboard_core::cli::run(args));
+    }
     let config = match Config::from_env() {
         Ok(config) => config,
         Err(message) => {
@@ -84,6 +88,8 @@ fn main() -> ExitCode {
             Theme::update(cx, |theme| theme.font_family = family.clone());
 
             let options = WindowOptions {
+                // Wayland app_id / X11 WM_CLASS, sama dengan `StartupWMClass` di desktop file.
+                app_id: Some("io.github.igorsyrbu.OpenBoard".into()),
                 window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.0), px(800.0)), cx))),
                 // Lebih sempit dari ini notes di panel tinggal belasan piksel.
                 window_min_size: Some(size(px(720.0), px(520.0))),
