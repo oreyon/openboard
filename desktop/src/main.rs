@@ -4,6 +4,9 @@
 
 mod assets;
 mod board;
+// Model teks editor notes, dipakai editor Markdown di F3.5.
+#[allow(dead_code)]
+mod buffer;
 mod dates;
 mod dialogs;
 mod env;

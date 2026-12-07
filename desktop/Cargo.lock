@@ -5280,6 +5280,7 @@ dependencies = [
  "image",
  "jiff",
  "openboard-core",
+ "unicode-segmentation",
  "usvg",
 ]
 
