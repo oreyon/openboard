@@ -8,11 +8,15 @@ use openboard_core::{PinKind, Project};
 
 use crate::menu::{self, MenuItem};
 use crate::parts;
+use crate::pickers::IconTarget;
 use crate::state::{Filter, View};
 use crate::theme::{Palette, Rgb};
 use crate::workspace::Workspace;
 
 /// Tab project di sidebar, urut seperti app GTK.
+/// Lebar sidebar (`.ob-sidebar` di app GTK).
+const SIDEBAR_WIDTH: f32 = 240.0;
+
 const TABS: [(View, &str, &str); 5] = [
     (View::Home, "home", "Home"),
     (View::Overview, "grid", "Overview"),
@@ -184,7 +188,7 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
         .on_scroll(cx.listener(|this, event: &ScrollEvent, _, cx| this.swipe_sidebar(event, cx)))
         .flex()
         .flex_col()
-        .w(px(240.0))
+        .w(px(SIDEBAR_WIDTH))
         .flex_none()
         .h_full()
         .pl(px(10.0))
@@ -218,10 +222,17 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
         .child(project_dots(workspace, palette, cx))
 }
 
-/// Menu satu project untuk dot di bawah dan tombol `dots` di header halaman. Change Icon,
+/// Menu satu project untuk dot di bawah dan tombol `dots` di header halaman.
 /// Edit Theme, Project Settings, Export, dan Delete menyusul di F4.
 pub fn project_items(workspace: &Workspace, project: &Project) -> Vec<MenuItem> {
     let mut items = Vec::new();
+    let (pid, icon) = (project.id.clone(), project.icon.clone());
+    items.push(MenuItem::new("Change Icon…", move |ws: &mut Workspace, window, cx| {
+        // Di kanan sidebar, setinggi pointer saat item dipilih; tanpa sidebar di tepi kiri.
+        let x = if ws.sidebar_shown(window) { px(SIDEBAR_WIDTH + 8.0) } else { px(8.0) };
+        let anchor = point(x, window.mouse_position().y);
+        ws.open_icon_picker(IconTarget::Project(pid.clone()), icon.clone(), anchor, window, cx);
+    }));
     let at = workspace.projects.iter().position(|p| p.id == project.id).unwrap_or(0);
     let count = workspace.projects.len();
     for (title, to) in [("Move left", at.wrapping_sub(1)), ("Move right", at + 1)] {

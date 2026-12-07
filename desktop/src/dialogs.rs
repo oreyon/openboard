@@ -156,8 +156,13 @@ impl Workspace {
     }
 }
 
-/// Overlay dialog yang terbuka, lalu error di atasnya. Kosong bila tidak ada keduanya.
-pub fn overlays(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> Vec<AnyElement> {
+/// Overlay dialog yang terbuka, picker di atasnya, lalu error paling atas. Kosong bila tidak ada.
+pub fn overlays(
+    workspace: &Workspace,
+    palette: &Palette,
+    viewport: Size<Pixels>,
+    cx: &mut Context<Workspace>,
+) -> Vec<AnyElement> {
     let mut out = Vec::new();
     match &workspace.dialog {
         Some(Dialog::Prompt { title, input, .. }) => {
@@ -198,6 +203,7 @@ pub fn overlays(workspace: &Workspace, palette: &Palette, cx: &mut Context<Works
         }
         None => {}
     }
+    out.extend(crate::pickers::overlay(workspace, palette, viewport, cx));
     if let Some(error) = &workspace.error {
         // Sama dengan `AlertDialog` GTK tanpa tombol: pesan sebagai judul dan satu tombol Close.
         let head = div()

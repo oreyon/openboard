@@ -9,15 +9,17 @@ mod menus;
 mod modules;
 pub mod overview;
 
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use openboard_core::{Lane, Project, TaskStatus};
 
 use crate::board;
 use crate::menu;
 use crate::parts;
+use crate::pickers::IconTarget;
 use crate::sidebar;
 use crate::state::{Filter, View};
-use crate::theme::Palette;
+use crate::theme::{Palette, Rgb};
 use crate::workspace::Workspace;
 
 /// Isi halaman tanpa kartunya; kartu (latar, radius, margin) dipasang di `Workspace::render`.
@@ -165,6 +167,26 @@ fn head_only(palette: &Palette, icon: &str, title: &'static str) -> Div {
         .child(div().font_weight(FontWeight::BOLD).text_size(px(16.0)).child(title))
 }
 
+/// Tile project di header; klik membuka icon picker tepat di bawahnya.
+fn header_tile(project: &Project, fg: Rgb, cx: &mut Context<Workspace>) -> impl IntoElement {
+    let (pid, icon) = (project.id.clone(), project.icon.clone());
+    div()
+        .id("header-tile")
+        .flex()
+        .flex_none()
+        .rounded(px(6.0))
+        .cursor_pointer()
+        .hover(|s| s.bg(fg.alpha(0.08)))
+        .tooltip(|window, cx| Tooltip::new("Change Icon…").build(window, cx))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            let pointer = window.mouse_position();
+            let anchor = point(pointer.x - px(12.0), pointer.y + px(20.0));
+            this.open_icon_picker(IconTarget::Project(pid.clone()), icon.clone(), anchor, window, cx);
+        }))
+        .child(parts::project_tile(project, 24.0, fg.rgba()))
+        .test_support()
+}
+
 /// Header project (tile, nama, chevron, icon tab, judul tab, menu project), toolbar, lalu isi.
 #[allow(clippy::too_many_arguments)]
 fn shell(
@@ -180,7 +202,7 @@ fn shell(
     let fg = palette.page_fg;
     let dim = fg.alpha(0.6);
     let head = head_row(palette)
-        .child(parts::project_tile(project, 24.0, fg.rgba()))
+        .child(header_tile(project, fg, cx))
         .child(div().font_weight(FontWeight::BOLD).text_size(px(16.0)).truncate().child(project.name.clone()))
         .child(parts::icon("chevron", 14.0, dim))
         .child(parts::icon(icon, 16.0, fg.rgba()))

@@ -9,8 +9,6 @@ mod board;
 mod buffer;
 mod dates;
 mod dialogs;
-// Data picker emoji; dipakai picker di F4.5.
-#[allow(dead_code)]
 mod emoji;
 mod env;
 mod forms;
@@ -23,6 +21,7 @@ mod notes;
 mod pages;
 mod panel;
 mod parts;
+mod pickers;
 mod settings;
 mod shortcuts;
 mod sidebar;
@@ -75,6 +74,7 @@ fn main() -> ExitCode {
             gpui_kit::init(cx);
             dialogs::init(cx);
             panel::init(cx);
+            pickers::init(cx);
             notes::init(cx);
             // Setelah `gpui_kit::init`: binding di dalam Input harus didaftarkan belakangan.
             shortcuts::init(cx);

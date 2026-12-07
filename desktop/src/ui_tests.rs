@@ -46,6 +46,7 @@ fn open_with(
     cx.update(gpui_kit::init);
     cx.update(crate::dialogs::init);
     cx.update(crate::panel::init);
+    cx.update(crate::pickers::init);
     cx.update(crate::notes::init);
     cx.update(crate::shortcuts::init);
     let (window, workspace) = cx.update(|cx| {
@@ -543,9 +544,11 @@ fn sidebar_opens_every_view(cx: &mut TestAppContext) {
             assert!(window.find(name("page", view.slug())).visible(), "page-{} tidak terlihat", view.slug());
         });
     }
-    // Archived dibuka lewat menu project di header: Move right, Archived work items, Archive project.
+    // Archived dibuka lewat menu project di header: Change Icon…, Move right, Archived work
+    // items, Archive project.
     step(cx, handle, |window, cx| window.click("project-menu", cx));
     step(cx, handle, |window, _| assert!(window.find("popup-menu").visible()));
+    step(cx, handle, |window, cx| window.press("down", cx));
     step(cx, handle, |window, cx| window.press("down", cx));
     step(cx, handle, |window, cx| window.press("down", cx));
     step(cx, handle, |window, cx| window.press("enter", cx));
@@ -2482,4 +2485,132 @@ fn new_item_form_cancels(cx: &mut TestAppContext) {
         assert!(ws.dialog.is_none());
         assert_eq!(ws.error.as_deref(), Some("Create a project first."));
     });
+}
+
+/// Icon project yang tersimpan, dibaca langsung dari store.
+fn stored_project(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> openboard_core::Project {
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.store.projects(false).unwrap().into_iter().find(|p| p.id == ws.pid).expect("project aktif")
+    })
+}
+
+fn picker_open(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| workspace.read(cx).picker.is_some())
+}
+
+#[gpui_kit::test]
+fn icon_picker_sets_emoji(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    assert!(!crate::assets::is_emoji(&stored_project(&workspace, cx).icon), "sample sudah emoji");
+    step(cx, handle, |window, cx| window.click("header-tile", cx));
+    step(cx, handle, |window, _| {
+        assert!(window.find("icon-picker").visible());
+        // Icon sekarang symbol: picker mulai di tab Icon.
+        assert!(window.try_find("picker-search").is_none(), "tab awal bukan Icon");
+    });
+    assert!(cx.update(|cx| workspace.read(cx).blocked()), "shortcut tidak mati selama picker terbuka");
+    step(cx, handle, |window, cx| window.click("picker-tab-emoji", cx));
+    step(cx, handle, |window, cx| window.click("pick-😀", cx));
+    assert_eq!(stored_project(&workspace, cx).icon, "😀");
+    // Picker tetap terbuka setelah memilih.
+    step(cx, handle, |window, _| assert!(window.find("icon-picker").visible()));
+    // Dibuka lagi: icon sekarang emoji, jadi tab awal Emoji.
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(!picker_open(&workspace, cx));
+    step(cx, handle, |window, cx| window.click("header-tile", cx));
+    step(cx, handle, |window, _| assert!(window.find("picker-search").visible(), "tab awal bukan Emoji"));
+}
+
+#[gpui_kit::test]
+fn icon_picker_searches(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    // Lewat menu project: Change Icon… item pertama.
+    pick(cx, handle, "project-menu".into(), 1);
+    assert!(picker_open(&workspace, cx), "Change Icon… tidak membuka picker");
+    step(cx, handle, |window, cx| window.click("picker-tab-emoji", cx));
+    // Tab Emoji memfokuskan search.
+    step(cx, handle, |window, cx| window.input("red heart", cx));
+    let heart = "pick-❤\u{fe0f}";
+    step(cx, handle, |window, _| {
+        assert!(window.find(heart).visible(), "hasil search tidak ada");
+        assert!(window.try_find("pick-😀").is_none(), "search tidak menyaring");
+    });
+    step(cx, handle, |window, cx| window.click(heart, cx));
+    assert_eq!(stored_project(&workspace, cx).icon, "❤\u{fe0f}");
+    // Kategori Flags mengosongkan search dan menggulir ke bendera pertama.
+    step(cx, handle, |window, cx| window.click("picker-cat-7", cx));
+    step(cx, handle, |_, _| {});
+    step(cx, handle, |window, _| {
+        assert!(window.find("pick-🏁").visible(), "kategori tidak menggulir");
+        assert!(window.try_find("pick-😀").is_none(), "grid masih di atas");
+    });
+    let query = cx.update(|cx| match &workspace.read(cx).picker {
+        Some(crate::pickers::Picker::Icon(picker)) => picker.search.read(cx).value().to_string(),
+        None => panic!("picker tertutup"),
+    });
+    assert_eq!(query, "");
+}
+
+#[gpui_kit::test]
+fn icon_picker_sets_symbol_and_clears(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, cx| window.click("header-tile", cx));
+    step(cx, handle, |window, cx| window.click("pick-bolt.fill", cx));
+    assert_eq!(stored_project(&workspace, cx).icon, "bolt.fill");
+    step(cx, handle, |window, cx| window.click("picker-clear", cx));
+    assert_eq!(stored_project(&workspace, cx).icon, "");
+    assert!(picker_open(&workspace, cx));
+    // Klik di luar kotak menutup picker.
+    step(cx, handle, |window, cx| window.click_at("picker-backdrop", point(px(2000.0), px(900.0)), cx));
+    assert!(!picker_open(&workspace, cx), "klik di luar tidak menutup picker");
+}
+
+#[gpui_kit::test]
+fn icon_picker_keeps_agent_edit(cx: &mut TestAppContext) {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let folder = std::env::temp_dir().join(format!("openboard-desktop-icon-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("store.sqlite").to_string_lossy().to_string();
+    let store = ProjectStore::open(path.clone()).expect("store file");
+    store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    let (handle, workspace) = open_with(cx, store, options(), 3000.0, 1000.0);
+    step(cx, handle, |window, cx| window.click("header-tile", cx));
+
+    let agent = ProjectStore::open(path).expect("koneksi kedua");
+    let mut project = stored_project(&workspace, cx);
+    project.name = "Nama agent".into();
+    agent.update_project(project.clone()).unwrap();
+    cx.update(|cx| {
+        let cached = workspace.read(cx).projects.iter().find(|p| p.id == project.id).unwrap().name.clone();
+        assert_ne!(cached, "Nama agent", "cache sudah ter-reload, test tidak menguji apa-apa");
+    });
+
+    step(cx, handle, |window, cx| window.click("pick-bolt.fill", cx));
+    let stored = agent.projects(false).unwrap().into_iter().find(|p| p.id == project.id).unwrap();
+    assert_eq!(stored.name, "Nama agent");
+    assert_eq!(stored.icon, "bolt.fill");
+    drop(agent);
+    drop(workspace);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[gpui_kit::test]
+fn icon_picker_escape_closes_only_picker(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let card = cx.update(|cx| shown_card(workspace.read(cx), 0).1);
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    step(cx, handle, |window, _| assert!(window.find("task-panel").visible()));
+    // Tab Icon (fokus di kotak picker) lalu tab Emoji (fokus di search).
+    for tab in ["picker-tab-icon", "picker-tab-emoji"] {
+        step(cx, handle, |window, cx| window.click("header-tile", cx));
+        step(cx, handle, |window, cx| window.click(tab, cx));
+        step(cx, handle, |window, cx| window.press("escape", cx));
+        assert!(!picker_open(&workspace, cx), "Escape tidak menutup picker ({tab})");
+        step(cx, handle, |window, _| assert!(window.find("task-panel").visible(), "panel ikut tertutup ({tab})"));
+        assert!(cx.update(|cx| workspace.read(cx).panel.is_some()));
+    }
+    // Picker tertutup: Escape berikutnya menutup panel seperti biasa.
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("task-panel").is_none()));
 }

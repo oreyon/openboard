@@ -96,7 +96,7 @@ pub fn handlers(root: Div, cx: &mut Context<Workspace>) -> Div {
 impl Workspace {
     /// Ada dialog atau error di atas window: shortcut dan Escape panel menunggu.
     pub fn blocked(&self) -> bool {
-        self.dialog.is_some() || self.error.is_some()
+        self.dialog.is_some() || self.picker.is_some() || self.error.is_some()
     }
 
     pub fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {

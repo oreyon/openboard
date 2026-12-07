@@ -52,6 +52,8 @@ pub struct Workspace {
     pub error: Option<String>,
     /// Prompt atau konfirmasi yang sedang terbuka.
     pub dialog: Option<Dialog>,
+    /// Icon picker atau editor tema; di atas dialog, di bawah error.
+    pub picker: Option<crate::pickers::Picker>,
     pub clock: Clock,
     /// `PRAGMA data_version` saat terakhir reload; berubah hanya bila koneksi lain menulis.
     version: i64,
@@ -142,6 +144,7 @@ impl Workspace {
             settings_path: options.settings_path,
             error: None,
             dialog: None,
+            picker: None,
             clock: Clock::new(options.today),
             version: 0,
             appearance,
@@ -496,7 +499,8 @@ impl Workspace {
         if !std::mem::take(&mut self.refocus) && window.focused(cx).is_some() {
             return;
         }
-        match self.dialog.as_ref().map(|d| d.focus_handle(cx)) {
+        let layer = self.picker.as_ref().map(|p| p.focus_handle(cx));
+        match layer.or_else(|| self.dialog.as_ref().map(|d| d.focus_handle(cx))) {
             Some(handle) => {
                 if !handle.contains_focused(window, cx) {
                     window.focus(&handle, cx);
@@ -570,6 +574,6 @@ impl Render for Workspace {
             .children(sidebar)
             .child(page)
             .children(task_panel)
-            .children(dialogs::overlays(self, &palette, cx))
+            .children(dialogs::overlays(self, &palette, window.viewport_size(), cx))
     }
 }
