@@ -78,8 +78,9 @@ pub fn chip(palette: &Palette, text: Option<Rgba>) -> Div {
         .text_color(text.unwrap_or(palette.page_fg.alpha(0.75)))
 }
 
-/// Tiga bar sinyal; urgent jadi kotak merah dengan tanda seru. `None` untuk tanpa priority.
-pub fn priority_bars(priority: Priority, palette: &Palette) -> Option<AnyElement> {
+/// Tiga bar sinyal dengan warna `fg` (warna teks tempat bar duduk, `currentColor` di GTK);
+/// urgent jadi kotak merah dengan tanda seru. `None` untuk tanpa priority.
+pub fn priority_bars(priority: Priority, palette: &Palette, fg: Rgb) -> Option<AnyElement> {
     let level = match priority {
         Priority::NoPriority => return None,
         Priority::Low => 1,
@@ -103,7 +104,6 @@ pub fn priority_bars(priority: Priority, palette: &Palette) -> Option<AnyElement
             );
         }
     };
-    let fg = palette.page_fg;
     let bars = (1..=3).map(|i| {
         let alpha = if i <= level { 0.8 } else { 0.2 };
         div().w(px(3.0)).h(px(3.0 + 3.0 * i as f32)).rounded_sm().bg(fg.alpha(alpha))

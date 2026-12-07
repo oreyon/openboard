@@ -54,7 +54,8 @@ pub fn chips(workspace: &Workspace, palette: &Palette, task: &TaskItem, glass: b
     let dim = if glass { Rgb::gray(0.3).rgba() } else { palette.page_fg.alpha(0.55) };
     let mut chips: Vec<AnyElement> = Vec::new();
     if show[1]
-        && let Some(bars) = parts::priority_bars(task.priority, palette)
+        // Chip glass selalu terang, jadi bar memakai tinta gelapnya, bukan warna teks halaman.
+        && let Some(bars) = parts::priority_bars(task.priority, palette, if glass { Rgb::gray(0.114) } else { palette.page_fg })
     {
         chips.push(chip(None).child(bars).into_any_element());
     }
