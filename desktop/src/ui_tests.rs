@@ -544,10 +544,11 @@ fn sidebar_opens_every_view(cx: &mut TestAppContext) {
             assert!(window.find(name("page", view.slug())).visible(), "page-{} tidak terlihat", view.slug());
         });
     }
-    // Archived dibuka lewat menu project di header: Change Icon…, Move right, Archived work
-    // items, Archive project.
+    // Archived dibuka lewat menu project di header: Change Icon…, Edit Theme…, Move right,
+    // Archived work items, Archive project.
     step(cx, handle, |window, cx| window.click("project-menu", cx));
     step(cx, handle, |window, _| assert!(window.find("popup-menu").visible()));
+    step(cx, handle, |window, cx| window.press("down", cx));
     step(cx, handle, |window, cx| window.press("down", cx));
     step(cx, handle, |window, cx| window.press("down", cx));
     step(cx, handle, |window, cx| window.press("down", cx));
@@ -2547,7 +2548,7 @@ fn icon_picker_searches(cx: &mut TestAppContext) {
     });
     let query = cx.update(|cx| match &workspace.read(cx).picker {
         Some(crate::pickers::Picker::Icon(picker)) => picker.search.read(cx).value().to_string(),
-        None => panic!("picker tertutup"),
+        _ => panic!("icon picker tertutup"),
     });
     assert_eq!(query, "");
 }
@@ -2613,4 +2614,154 @@ fn icon_picker_escape_closes_only_picker(cx: &mut TestAppContext) {
     // Picker tertutup: Escape berikutnya menutup panel seperti biasa.
     step(cx, handle, |window, cx| window.press("escape", cx));
     step(cx, handle, |window, _| assert!(window.try_find("task-panel").is_none()));
+}
+
+/// Draft editor tema yang terbuka.
+fn theme_draft(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> crate::theme_edit::Draft {
+    cx.update(|cx| match &workspace.read(cx).picker {
+        Some(crate::pickers::Picker::Theme(editor)) => editor.read(cx).draft.clone(),
+        _ => panic!("editor tema tertutup"),
+    })
+}
+
+/// Buka editor tema lewat menu project: Edit Theme… item kedua.
+fn open_theme_editor(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    pick(cx, handle, "project-menu".into(), 2);
+    step(cx, handle, |window, _| assert!(window.find("theme-editor").visible(), "Edit Theme… tidak membuka editor"));
+    assert!(cx.update(|cx| workspace.read(cx).blocked()), "shortcut tidak mati selama editor terbuka");
+}
+
+#[gpui_kit::test]
+fn theme_editor_previews_and_saves(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    open_theme_editor(cx, handle, &workspace);
+    let before = stored_project(&workspace, cx);
+    step(cx, handle, |window, cx| window.click("theme-swatch-#0090FF", cx));
+    // Window menampilkan draft, store belum ditulis.
+    let preview = cx.update(|cx| workspace.read(cx).preview.clone()).expect("preview kosong");
+    assert_eq!(preview.theme_colors.first().map(String::as_str), Some("#0090FF"));
+    assert_eq!(stored_project(&workspace, cx), before, "store ditulis sebelum editor ditutup");
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(!picker_open(&workspace, cx));
+    assert!(cx.update(|cx| workspace.read(cx).preview.is_none()), "preview tidak dikosongkan");
+    let stored = stored_project(&workspace, cx);
+    assert_eq!(stored.theme_colors.first().map(String::as_str), Some("#0090FF"));
+    assert_eq!((stored.name, stored.icon), (before.name, before.icon), "field selain tema ikut berubah");
+}
+
+#[gpui_kit::test]
+fn theme_editor_drags_handle(cx: &mut TestAppContext) {
+    use crate::theme_edit::{field_frame, handle_point};
+    let (handle, workspace) = open(cx);
+    open_theme_editor(cx, handle, &workspace);
+    let bounds = cx.update_window(handle, |_, window, _| window.find("theme-field").bounds()).unwrap();
+    let frame = field_frame(f32::from(bounds.size.width) as f64, f32::from(bounds.size.height) as f64);
+    let window_point = |(x, y): (f64, f64)| point(bounds.origin.x + px(x as f32), bounds.origin.y + px(y as f32));
+    let start = handle_point(theme_draft(&workspace, cx).handles[0], frame);
+    // Drag handle besar ke kiri atas field.
+    let target = (frame.0 - frame.2 * 0.5, frame.1 - frame.2 * 0.5);
+    step(cx, handle, |window, cx| window.drag(window_point(start), window_point(target), cx));
+    let draft = theme_draft(&workspace, cx);
+    let moved = handle_point(draft.handles[0], frame);
+    assert!((moved.0 - target.0).hypot(moved.1 - target.1) < 2.0, "handle tidak mengikuti pointer: {moved:?}");
+    assert!(draft.changed().is_some());
+    // Drag keluar field (dan keluar kotak) tetap jalan: handle berhenti di tepi field.
+    let outside = (frame.0 + frame.2 * 6.0, frame.1);
+    step(cx, handle, |window, cx| window.drag(window_point(moved), window_point(outside), cx));
+    assert!(picker_open(&workspace, cx), "drag keluar kotak menutup editor");
+    let edge = handle_point(theme_draft(&workspace, cx).handles[0], frame);
+    assert!(
+        (edge.0 - (frame.0 + frame.2)).abs() < 2.0 && (edge.1 - frame.1).abs() < 2.0,
+        "handle tidak di tepi: {edge:?}"
+    );
+}
+
+#[gpui_kit::test]
+fn theme_editor_mode_and_swatches(cx: &mut TestAppContext) {
+    use openboard_core::ThemeMode;
+    let (handle, workspace) = open(cx);
+    open_theme_editor(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.click("theme-mode-dark", cx));
+    assert_eq!(theme_draft(&workspace, cx).project.theme_mode, ThemeMode::Dark);
+    step(cx, handle, |window, cx| window.click("theme-mode-light", cx));
+    assert_eq!(theme_draft(&workspace, cx).project.theme_mode, ThemeMode::Light);
+    // Plus menambah handle sampai tiga, minus mengurangi sampai satu.
+    let count = theme_draft(&workspace, cx).handles.len();
+    for _ in 0..3 {
+        step(cx, handle, |window, cx| window.click("theme-more", cx));
+    }
+    assert_eq!(theme_draft(&workspace, cx).handles.len(), 3, "dari {count}");
+    for _ in 0..3 {
+        step(cx, handle, |window, cx| window.click("theme-less", cx));
+    }
+    assert_eq!(theme_draft(&workspace, cx).handles.len(), 1);
+    // Halaman preset: No color hanya di halaman terakhir.
+    step(cx, handle, |window, _| assert!(window.try_find("theme-no-color").is_none()));
+    step(cx, handle, |window, cx| window.click("theme-next", cx));
+    step(cx, handle, |window, _| assert!(window.find("theme-swatch-#F4C2C2").visible(), "halaman Pastel"));
+    step(cx, handle, |window, cx| window.click("theme-next", cx));
+    step(cx, handle, |window, cx| window.click("theme-no-color", cx));
+    assert_eq!(theme_draft(&workspace, cx).project.theme_intensity, 0);
+    // Swatch setelah No color menaikkan intensity ke 50.
+    step(cx, handle, |window, cx| window.click("theme-swatch-#4E4E4E", cx));
+    let draft = theme_draft(&workspace, cx);
+    assert_eq!(draft.project.theme_intensity, 50);
+    assert_eq!(draft.project.theme_colors[0], "#4E4E4E");
+    step(cx, handle, |window, cx| window.click("theme-prev", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("theme-no-color").is_none()));
+    // Klik di luar kotak menutup dan menyimpan.
+    step(cx, handle, |window, cx| window.click_at("picker-backdrop", point(px(2000.0), px(900.0)), cx));
+    assert!(!picker_open(&workspace, cx));
+    let stored = stored_project(&workspace, cx);
+    assert_eq!((stored.theme_mode, stored.theme_intensity), (ThemeMode::Light, 50));
+}
+
+#[gpui_kit::test]
+fn theme_editor_wave_and_dial(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    open_theme_editor(cx, handle, &workspace);
+    let (wave, dial) = cx
+        .update_window(handle, |_, window, _| (window.find("theme-wave").bounds(), window.find("theme-dial").bounds()))
+        .unwrap();
+    let width = f32::from(wave.size.width) as f64;
+    let mid = wave.size.height / 2.0;
+    // Klik di seperempat wave.
+    let x = 11.0 + (width - 22.0) * 0.25;
+    step(cx, handle, |window, cx| window.click_at("theme-wave", point(px(x as f32), mid), cx));
+    assert_eq!(theme_draft(&workspace, cx).project.theme_intensity, crate::theme_edit::wave_value(x, width));
+    // Drag sampai keluar kanan kotak: penuh.
+    let from = point(wave.origin.x + px(x as f32), wave.origin.y + mid);
+    step(cx, handle, |window, cx| window.drag(from, point(from.x + px(900.0), from.y), cx));
+    assert_eq!(theme_draft(&workspace, cx).project.theme_intensity, 100);
+    // Dial: lurus ke atas 50, lewat -150° di kiri bawah 0, lewat 150° di kanan bawah 100.
+    let top = point(dial.origin.x + px(38.0), dial.origin.y + px(4.0));
+    step(cx, handle, |window, cx| window.drag(top, top, cx));
+    assert_eq!(theme_draft(&workspace, cx).project.theme_grain, 50);
+    let low = point(dial.origin.x + px(30.0), dial.origin.y + px(74.0));
+    step(cx, handle, |window, cx| window.drag(top, low, cx));
+    assert_eq!(theme_draft(&workspace, cx).project.theme_grain, 0);
+    step(cx, handle, |window, cx| window.drag(top, point(dial.origin.x + px(46.0), dial.origin.y + px(74.0)), cx));
+    assert_eq!(theme_draft(&workspace, cx).project.theme_grain, 100);
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    let stored = stored_project(&workspace, cx);
+    assert_eq!((stored.theme_intensity, stored.theme_grain), (100, 100));
+}
+
+#[gpui_kit::test]
+fn theme_editor_unchanged_saves_nothing(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let before = stored_project(&workspace, cx);
+    open_theme_editor(cx, handle, &workspace);
+    // Mode yang sama dan pindah halaman bukan perubahan.
+    let mode = match before.theme_mode {
+        openboard_core::ThemeMode::Auto => "theme-mode-auto",
+        openboard_core::ThemeMode::Light => "theme-mode-light",
+        openboard_core::ThemeMode::Dark => "theme-mode-dark",
+    };
+    step(cx, handle, |window, cx| window.click(mode, cx));
+    step(cx, handle, |window, cx| window.click("theme-next", cx));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(!picker_open(&workspace, cx));
+    assert_eq!(stored_project(&workspace, cx), before, "editor tanpa perubahan menulis store");
+    assert!(cx.update(|cx| workspace.read(cx).preview.is_none()));
 }

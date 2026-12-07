@@ -11,6 +11,7 @@ use crate::parts;
 use crate::pickers::IconTarget;
 use crate::state::{Filter, View};
 use crate::theme::{Palette, Rgb};
+use crate::theme_editor::ThemeTarget;
 use crate::workspace::Workspace;
 
 /// Tab project di sidebar, urut seperti app GTK.
@@ -223,7 +224,7 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
 }
 
 /// Menu satu project untuk dot di bawah dan tombol `dots` di header halaman.
-/// Edit Theme, Project Settings, Export, dan Delete menyusul di F4.
+/// Project Settings, Export, dan Delete menyusul di F4.
 pub fn project_items(workspace: &Workspace, project: &Project) -> Vec<MenuItem> {
     let mut items = Vec::new();
     let (pid, icon) = (project.id.clone(), project.icon.clone());
@@ -232,6 +233,13 @@ pub fn project_items(workspace: &Workspace, project: &Project) -> Vec<MenuItem> 
         let x = if ws.sidebar_shown(window) { px(SIDEBAR_WIDTH + 8.0) } else { px(8.0) };
         let anchor = point(x, window.mouse_position().y);
         ws.open_icon_picker(IconTarget::Project(pid.clone()), icon.clone(), anchor, window, cx);
+    }));
+    let target = project.clone();
+    items.push(MenuItem::new("Edit Theme…", move |ws: &mut Workspace, window, cx| {
+        let x = if ws.sidebar_shown(window) { px(SIDEBAR_WIDTH + 8.0) } else { px(8.0) };
+        let anchor = point(x, window.mouse_position().y);
+        let project = ws.projects.iter().find(|p| p.id == target.id).cloned().unwrap_or_else(|| target.clone());
+        ws.open_theme_editor(ThemeTarget::Project(project.id.clone()), project, anchor, window, cx);
     }));
     let at = workspace.projects.iter().position(|p| p.id == project.id).unwrap_or(0);
     let count = workspace.projects.len();

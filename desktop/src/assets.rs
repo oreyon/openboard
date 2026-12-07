@@ -95,12 +95,14 @@ fn ui_icon(name: &str) -> Option<&'static str> {
         "kind-feature" => r#"<path d="M8 1.8l1.6 4.6L14.2 8l-4.6 1.6L8 14.2l-1.6-4.6L1.8 8l4.6-1.6z"/>"#,
         "kind-improvement" => r#"<circle cx="8" cy="8" r="6"/><path d="M8 11V5M5.5 7.5 8 5l2.5 2.5"/>"#,
         "plus" => r#"<path d="M8 3v10M3 8h10"/>"#,
+        "minus" => r#"<path d="M3 8h10"/>"#,
         "compose" => r#"<path d="M7.5 3H3v10h10V8.5M7 9l6-6"/>"#,
         "dots" => {
             r##"<g fill="#000" stroke="none"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></g>"##
         }
         "close" => r#"<path d="M4 4l8 8M12 4l-8 8"/>"#,
         "chevron" => r#"<path d="M6 4l4 4-4 4"/>"#,
+        "back" => r#"<path d="M10 4l-4 4 4 4"/>"#,
         "kanban" => r#"<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.2 3v10M9.8 3v10"/>"#,
         "list" => {
             r##"<g fill="#000" stroke="none"><circle cx="3" cy="4.5" r="1"/><circle cx="3" cy="8" r="1"/><circle cx="3" cy="11.5" r="1"/></g><path d="M6 4.5h7.5M6 8h7.5M6 11.5h7.5"/>"##
@@ -120,7 +122,7 @@ fn ui_icon(name: &str) -> Option<&'static str> {
 
 /// Semua nama icon UI; dipakai test supaya tiap nama punya SVG.
 #[cfg(test)]
-pub const UI_ICONS: [&str; 23] = [
+pub const UI_ICONS: [&str; 25] = [
     "home",
     "grid",
     "layers",
@@ -144,6 +146,8 @@ pub const UI_ICONS: [&str; 23] = [
     "filter",
     "sliders",
     "half",
+    "minus",
+    "back",
 ];
 
 #[cfg(test)]

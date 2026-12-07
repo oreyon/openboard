@@ -54,6 +54,8 @@ pub struct Workspace {
     pub dialog: Option<Dialog>,
     /// Icon picker atau editor tema; di atas dialog, di bawah error.
     pub picker: Option<crate::pickers::Picker>,
+    /// Draft editor tema yang sedang tampil di window; `None` saat editor tertutup.
+    pub preview: Option<Project>,
     pub clock: Clock,
     /// `PRAGMA data_version` saat terakhir reload; berubah hanya bila koneksi lain menulis.
     version: i64,
@@ -145,6 +147,7 @@ impl Workspace {
             error: None,
             dialog: None,
             picker: None,
+            preview: None,
             clock: Clock::new(options.today),
             version: 0,
             appearance,
@@ -478,7 +481,7 @@ impl Workspace {
         self.projects.iter().find(|p| p.id == self.pid)
     }
 
-    fn is_dark(&self, window: &Window) -> bool {
+    pub fn is_dark(&self, window: &Window) -> bool {
         match self.appearance {
             Appearance::Light => false,
             Appearance::Dark => true,
@@ -533,7 +536,9 @@ impl Render for Workspace {
             env::append_reload_log(path);
         }
         let dark = self.is_dark(window);
-        let mut palette = Palette::new(self.project(), dark);
+        // Preview editor tema berlaku untuk project yang tampil, atau project baru (id kosong).
+        let preview = self.preview.as_ref().filter(|p| p.id.is_empty() || p.id == self.pid);
+        let mut palette = Palette::new(preview.or(self.project()), dark);
         palette.accent = theme::accent(&self.settings.accent, dark);
         let sidebar = self.sidebar_shown(window).then(|| sidebar::sidebar(self, &palette, cx));
         // Halaman tidak `h_full`: margin vertikal ditambah `h_full` membuat bawahnya terpotong;

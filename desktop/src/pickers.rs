@@ -15,6 +15,7 @@ use crate::assets;
 use crate::emoji::{self, CATEGORIES};
 use crate::phosphor;
 use crate::theme::Palette;
+use crate::theme_editor::{self, ThemeEditor};
 use crate::workspace::Workspace;
 
 actions!(picker, [ClosePicker]);
@@ -37,6 +38,7 @@ pub fn init(cx: &mut App) {
 
 pub enum Picker {
     Icon(IconPicker),
+    Theme(Entity<ThemeEditor>),
 }
 
 impl Picker {
@@ -45,6 +47,7 @@ impl Picker {
         match self {
             Picker::Icon(picker) if picker.emoji_tab => picker.search.read(cx).focus_handle(cx),
             Picker::Icon(picker) => picker.focus.clone(),
+            Picker::Theme(editor) => editor.read(cx).focus.clone(),
         }
     }
 }
@@ -125,7 +128,10 @@ impl Workspace {
     }
 
     pub fn close_picker(&mut self, cx: &mut Context<Self>) {
-        if self.picker.take().is_some() {
+        if let Some(picker) = self.picker.take() {
+            if let Picker::Theme(editor) = &picker {
+                self.close_theme_editor(editor, cx);
+            }
             self.refocus = true;
             cx.notify();
         }
@@ -188,10 +194,20 @@ pub fn overlay(
     viewport: Size<Pixels>,
     cx: &mut Context<Workspace>,
 ) -> Option<AnyElement> {
-    let Picker::Icon(picker) = workspace.picker.as_ref()?;
     let clamp = |value: Pixels, size: f32, limit: Pixels| {
         let max = (f32::from(limit) - size - MARGIN).max(MARGIN);
         px(f32::from(value).clamp(MARGIN, max))
+    };
+    let picker = match workspace.picker.as_ref()? {
+        Picker::Icon(picker) => picker,
+        Picker::Theme(editor) => {
+            let anchor = editor.read(cx).anchor;
+            let (left, top) = (
+                clamp(anchor.x, theme_editor::WIDTH, viewport.width),
+                clamp(anchor.y, theme_editor::HEIGHT, viewport.height),
+            );
+            return Some(theme_layer(editor, *palette, left, top, cx));
+        }
     };
     let left = clamp(picker.anchor.x, WIDTH, viewport.width);
     let top = clamp(picker.anchor.y, HEIGHT, viewport.height);
@@ -361,4 +377,53 @@ fn categories(palette: &Palette, cx: &mut Context<Workspace>) -> Div {
             .test_support()
     });
     div().flex().flex_none().border_t_1().border_color(palette.border).children(buttons)
+}
+
+/// Lapisan editor tema. Move dan up didengar di lapisan selebar window, jadi drag yang keluar dari
+/// area atau kotak tetap jalan; Escape dan klik di luar ditangani di sini (konteks Workspace)
+/// supaya penyimpanan saat tutup bisa membaca editor.
+fn theme_layer(
+    editor: &Entity<ThemeEditor>,
+    palette: Palette,
+    left: Pixels,
+    top: Pixels,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    editor.update(cx, |editor, cx| editor.set_palette(palette, cx));
+    let focus = editor.read(cx).focus.clone();
+    let body = div()
+        .id("theme-editor")
+        .key_context(CONTEXT)
+        .track_focus(&focus)
+        .on_action(cx.listener(|this, _: &ClosePicker, _, cx| this.close_picker(cx)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .absolute()
+        .left(left)
+        .top(top)
+        .child(editor.clone().cached(StyleRefinement::default().w(px(theme_editor::WIDTH)).h(px(theme_editor::HEIGHT))))
+        .test_support();
+    div()
+        .id("picker-backdrop")
+        .absolute()
+        .inset_0()
+        .occlude()
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_picker(cx)))
+        .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+            let Some(Picker::Theme(editor)) = &this.picker else { return };
+            if let Some(project) = editor.update(cx, |editor, cx| editor.drag_to(event.position, cx)) {
+                this.preview = Some(project);
+                cx.notify();
+            }
+        }))
+        .on_mouse_up(
+            MouseButton::Left,
+            cx.listener(|this, _, _, cx| {
+                if let Some(Picker::Theme(editor)) = &this.picker {
+                    editor.update(cx, |editor, _| editor.release());
+                }
+            }),
+        )
+        .child(body)
+        .test_support()
+        .into_any_element()
 }
