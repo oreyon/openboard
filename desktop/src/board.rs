@@ -247,7 +247,7 @@ fn lane_column(
             lane_items(workspace, lane),
         ));
     let cards = tasks.iter().map(|task| card(workspace, palette, key, task, cx));
-    // Bounds card dicatat tiap prepaint (sudah termasuk offset scroll lane) untuk menghitung posisi drop.
+    // Bounds card dicatat tiap prepaint dalam koordinat layar untuk menghitung posisi drop.
     let ids: Vec<String> = tasks.iter().map(|t| t.id.clone()).collect();
     let store = workspace.card_bounds.clone();
     let lane_key = lane.id.clone();
@@ -255,8 +255,14 @@ fn lane_column(
     let measured = scroll.clone();
     let list = div()
         .on_children_prepainted(move |_, _, _| {
-            // Container ber-`track_scroll` menyerahkan vec kosong; bounds child ada di handle.
-            let cards = ids.iter().enumerate().filter_map(|(i, id)| Some((id.clone(), measured.bounds_for_item(i)?)));
+            // Container ber-`track_scroll` menyerahkan vec kosong; bounds child ada di handle,
+            // tapi belum termasuk offset scroll, jadi ditambahkan di sini.
+            let offset = measured.offset();
+            let cards = ids.iter().enumerate().filter_map(|(i, id)| {
+                let mut bounds = measured.bounds_for_item(i)?;
+                bounds.origin += offset;
+                Some((id.clone(), bounds))
+            });
             store.borrow_mut().insert(lane_key.clone(), cards.collect());
         })
         .id(SharedString::from(format!("lane-list-{}", lane.id)))

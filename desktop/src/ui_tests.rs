@@ -214,6 +214,40 @@ fn drag_reorders_in_lane(cx: &mut TestAppContext) {
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn drag_reorders_in_scrolled_lane(cx: &mut TestAppContext) {
+    // Window pendek supaya lane bisa di-scroll.
+    let (handle, workspace) = open_sized(cx, 3000.0, 500.0);
+    let lane = cx.update(|cx| lane_with_cards(workspace.read(cx), 1));
+    step(cx, handle, |_, cx| {
+        workspace.update(cx, |w, cx| {
+            for n in 0..8 {
+                let result = w.store.create_task(lane.clone(), format!("Tambahan {n}"), false);
+                assert!(w.act(result, cx).is_some());
+            }
+        })
+    });
+    let list = cx.update(|cx| workspace.read(cx).scroll(format!("lane-list-{lane}")));
+    step(cx, handle, |window, _| {
+        list.set_offset(point(px(0.0), -list.max_offset().y));
+        window.refresh();
+    });
+    step(cx, handle, |window, cx| {
+        let before = lane_order(workspace.read(cx), &lane);
+        // Dua card terakhir yang tampil utuh.
+        let k = before.len() - 2;
+        let first = window.find(name("card", &before[k])).bounds();
+        let second = window.find(name("card", &before[k + 1])).bounds();
+        assert!(first.top() >= list.bounds().top() && second.bottom() <= list.bounds().bottom());
+        assert!(-list.offset().y > first.size.height * 2.0, "scroll terlalu kecil untuk menggeser index");
+        window.drag(first.center(), point(second.center().x, second.center().y + px(5.0)), cx);
+        window.render_frame(cx);
+        let mut expected = before.clone();
+        expected.swap(k, k + 1);
+        assert_eq!(lane_order(workspace.read(cx), &lane), expected);
+    });
+}
+
 /// Jalankan `f` di window. Event entity (mis. `InputEvent`) baru dikirim saat update terluar
 /// selesai, jadi tiap langkah yang menunggu event harus `step` tersendiri.
 fn step<R>(
