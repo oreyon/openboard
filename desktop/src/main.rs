@@ -30,6 +30,7 @@ mod state;
 mod theme;
 mod theme_edit;
 mod theme_editor;
+mod transfer;
 #[cfg(test)]
 mod ui_tests;
 mod workspace;

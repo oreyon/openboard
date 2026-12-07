@@ -50,6 +50,10 @@ pub struct Workspace {
     settings_path: Option<PathBuf>,
     /// Pesan error store terakhir; tampil sebagai dialog sampai ditutup.
     pub error: Option<String>,
+    /// Isi `error` yang bukan kegagalan (hasil import): tampil tanpa icon alert.
+    pub notice: Option<String>,
+    /// Dari `Options::store`.
+    pub store_path: Option<PathBuf>,
     /// Prompt atau konfirmasi yang sedang terbuka.
     pub dialog: Option<Dialog>,
     /// Icon picker atau editor tema; di atas dialog, di bawah error.
@@ -145,6 +149,8 @@ impl Workspace {
             settings,
             settings_path: options.settings_path,
             error: None,
+            notice: None,
+            store_path: options.store,
             dialog: None,
             picker: None,
             preview: None,
@@ -393,12 +399,19 @@ impl Workspace {
     }
 
     /// Cek `data_version` tiap detik. Polling ini sengaja ada (app Mac dan GTK juga begitu),
-    /// supaya CPU idle yang diukur jujur.
+    /// supaya CPU idle yang diukur jujur. Backup harian dicek saat mulai lalu tiap jam.
     pub fn start_polling(&mut self, cx: &mut Context<Self>) {
+        self.back_up(cx);
         self._poll = Some(cx.spawn(async move |this, cx| {
-            loop {
+            for round in 1u64.. {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |workspace, cx| workspace.poll(cx)).is_err() {
+                let alive = this.update(cx, |workspace, cx| {
+                    workspace.poll(cx);
+                    if round % 3600 == 0 {
+                        workspace.back_up(cx);
+                    }
+                });
+                if alive.is_err() {
                     break;
                 }
             }

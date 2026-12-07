@@ -1,10 +1,11 @@
-//! Dialog di atas window: prompt satu field, konfirmasi, dan pesan error. Overlay sendiri,
+//! Dialog di atas window: prompt satu field, konfirmasi, pilihan, dan pesan error. Overlay sendiri,
 //! bukan dialog bawaan gpui-component, supaya id tombol stabil untuk test dan error store
 //! (`Workspace::error`) cukup dirender dari state.
 
 use std::rc::Rc;
 
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
+use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
 
 use crate::forms::{self, TaskForm};
@@ -13,27 +14,50 @@ use crate::project_form::{self, ProjectForm};
 use crate::theme::{Palette, Rgb};
 use crate::workspace::Workspace;
 
-actions!(dialog, [CloseDialog, CloseError]);
+actions!(dialog, [CloseDialog, CloseError, ChooseDefault]);
 
 const CONTEXT: &str = "OpenBoardDialog";
 const ERROR_CONTEXT: &str = "OpenBoardError";
+const CHOICE_CONTEXT: &str = "OpenBoardChoice";
 
 /// Escape menutup dialog konfirmasi (prompt memakai `Escape` milik Input); Escape dan Enter
-/// menutup error.
+/// menutup error. Pada pilihan, Enter memilih tombol utama.
 pub fn init(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("escape", CloseDialog, Some(CONTEXT)),
         KeyBinding::new("escape", CloseError, Some(ERROR_CONTEXT)),
         KeyBinding::new("enter", CloseError, Some(ERROR_CONTEXT)),
+        KeyBinding::new("escape", CloseDialog, Some(CHOICE_CONTEXT)),
+        KeyBinding::new("enter", ChooseDefault, Some(CHOICE_CONTEXT)),
     ]);
 }
 
 type OnText = Rc<dyn Fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)>;
 type OnOk = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
+type OnChoice = Rc<dyn Fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>)>;
 
 pub enum Dialog {
-    Prompt { title: SharedString, input: Entity<InputState>, on_ok: OnText, _subscription: Subscription },
-    Confirm { message: SharedString, detail: SharedString, action: SharedString, on_ok: OnOk, focus: FocusHandle },
+    Prompt {
+        title: SharedString,
+        input: Entity<InputState>,
+        on_ok: OnText,
+        _subscription: Subscription,
+    },
+    Confirm {
+        message: SharedString,
+        detail: SharedString,
+        action: SharedString,
+        on_ok: OnOk,
+        focus: FocusHandle,
+    },
+    /// Cancel dan dua aksi; yang pertama tombol utama.
+    Choice {
+        message: SharedString,
+        detail: SharedString,
+        actions: [SharedString; 2],
+        on_choose: OnChoice,
+        focus: FocusHandle,
+    },
     NewTask(Box<TaskForm>),
     Project(Box<ProjectForm>),
 }
@@ -43,7 +67,7 @@ impl Dialog {
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         match self {
             Dialog::Prompt { input, .. } => input.read(cx).focus_handle(cx),
-            Dialog::Confirm { focus, .. } => focus.clone(),
+            Dialog::Confirm { focus, .. } | Dialog::Choice { focus, .. } => focus.clone(),
             Dialog::NewTask(form) => form.title.read(cx).focus_handle(cx),
             Dialog::Project(form) => form.name.read(cx).focus_handle(cx),
         }
@@ -103,6 +127,44 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Pilihan di antara dua aksi; `on_choose` menerima index tombolnya, Cancel tidak memanggilnya.
+    pub fn choose(
+        &mut self,
+        message: impl Into<SharedString>,
+        detail: impl Into<SharedString>,
+        actions: [&'static str; 2],
+        on_choose: impl Fn(&mut Workspace, usize, &mut Window, &mut Context<Workspace>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        self.set_dialog(Some(Dialog::Choice {
+            message: message.into(),
+            detail: detail.into(),
+            actions: actions.map(SharedString::from),
+            on_choose: Rc::new(on_choose),
+            focus,
+        }));
+        cx.notify();
+    }
+
+    pub fn submit_choice(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Dialog::Choice { on_choose, .. }) = &self.dialog else { return };
+        let on_choose = on_choose.clone();
+        self.dialog = None;
+        self.refocus = true;
+        on_choose(self, index, window, cx);
+        cx.notify();
+    }
+
+    /// Pesan hasil, di dialog yang sama dengan error.
+    pub fn show_notice(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
+        let message = message.into();
+        self.notice = Some(message.clone());
+        self.show_error(message, cx);
+    }
+
     /// Tampilkan pesan error; sama dengan store yang gagal lewat `act`.
     pub fn show_error(&mut self, message: impl Into<String>, cx: &mut Context<Self>) {
         self.error = Some(message.into());
@@ -126,6 +188,7 @@ impl Workspace {
     }
 
     pub fn close_error(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
         if self.error.take().is_some() {
             self.refocus = true;
             cx.notify();
@@ -155,6 +218,10 @@ impl Workspace {
                 let on_ok = on_ok.clone();
                 self.dialog = None;
                 on_ok(self, window, cx);
+            }
+            Some(Dialog::Choice { .. }) => {
+                self.submit_choice(0, window, cx);
+                return;
             }
             Some(Dialog::NewTask(_)) => {
                 self.submit_task_form(window, cx);
@@ -192,11 +259,7 @@ pub fn overlays(
             out.push(backdrop("dialog-backdrop", panel(palette, 360.0, body)).into_any_element());
         }
         Some(Dialog::Confirm { message, detail, action, focus, .. }) => {
-            let mut text =
-                div().flex().flex_col().gap_1().child(div().font_weight(FontWeight::SEMIBOLD).child(message.clone()));
-            if !detail.is_empty() {
-                text = text.child(div().text_color(palette.page_fg.alpha(0.65)).child(detail.clone()));
-            }
+            let text = question(palette, message, detail);
             let body = div()
                 .id("dialog")
                 .key_context(CONTEXT)
@@ -205,6 +268,26 @@ pub fn overlays(
                 .child(text)
                 .child(buttons(palette, action.clone(), cx));
             out.push(backdrop("dialog-backdrop", panel(palette, 360.0, body)).into_any_element());
+        }
+        Some(Dialog::Choice { message, detail, actions, focus, .. }) => {
+            let cancel = parts::pill("choice-cancel", "Cancel", palette.page_fg, false)
+                .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)))
+                .test_support();
+            let first = parts::primary("choice-0", actions[0].clone(), palette.accent)
+                .on_click(cx.listener(|this, _, window, cx| this.submit_choice(0, window, cx)))
+                .test_support();
+            let second = parts::pill("choice-1", actions[1].clone(), palette.page_fg, false)
+                .on_click(cx.listener(|this, _, window, cx| this.submit_choice(1, window, cx)))
+                .test_support();
+            let body = div()
+                .id("dialog")
+                .key_context(CHOICE_CONTEXT)
+                .track_focus(focus)
+                .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
+                .on_action(cx.listener(|this, _: &ChooseDefault, window, cx| this.submit_choice(0, window, cx)))
+                .child(question(palette, message, detail))
+                .child(div().flex().justify_end().gap_2().mt_4().child(cancel).child(first).child(second));
+            out.push(backdrop("dialog-backdrop", panel(palette, 400.0, body)).into_any_element());
         }
         Some(Dialog::NewTask(form)) => {
             // Escape dari title atau due sampai sebagai `Escape` milik Input; dari notes lewat
@@ -238,7 +321,9 @@ pub fn overlays(
             .items_start()
             .gap_2()
             .font_weight(FontWeight::SEMIBOLD)
-            .child(parts::icon("alert", 16.0, Rgb::token("red", palette.dark).rgba()))
+            .when(workspace.notice.as_ref() != Some(error), |head| {
+                head.child(parts::icon("alert", 16.0, Rgb::token("red", palette.dark).rgba()))
+            })
             .child(div().flex_1().child(error.clone()));
         let close = parts::primary("error-ok", "Close", palette.accent)
             .on_click(cx.listener(|this, _, _, cx| this.close_error(cx)))
@@ -253,6 +338,15 @@ pub fn overlays(
         out.push(backdrop("error-backdrop", panel(palette, 360.0, body)).into_any_element());
     }
     out
+}
+
+/// Judul dan penjelasan dialog konfirmasi atau pilihan.
+fn question(palette: &Palette, message: &SharedString, detail: &SharedString) -> Div {
+    let text = div().flex().flex_col().gap_1().child(div().font_weight(FontWeight::SEMIBOLD).child(message.clone()));
+    if detail.is_empty() {
+        return text;
+    }
+    text.child(div().text_color(palette.page_fg.alpha(0.65)).child(detail.clone()))
 }
 
 fn buttons(palette: &Palette, action: impl Into<SharedString>, cx: &mut Context<Workspace>) -> Div {

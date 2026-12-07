@@ -2899,11 +2899,11 @@ fn project_menu_deletes(cx: &mut TestAppContext) {
     let doomed = stored_project(&workspace, cx);
     let before = project_names(&workspace, cx).len();
     // Delete project… item terakhir: Change Icon…, Edit Theme…, Project Settings…, Move right,
-    // Archived work items, Archive project.
-    pick(cx, handle, "project-menu".into(), 7);
+    // Archived work items, Export project…, Archive project.
+    pick(cx, handle, "project-menu".into(), 8);
     step(cx, handle, |window, cx| window.click("dialog-cancel", cx));
     assert_eq!(project_names(&workspace, cx).len(), before);
-    pick(cx, handle, "project-menu".into(), 7);
+    pick(cx, handle, "project-menu".into(), 8);
     step(cx, handle, |window, cx| window.click("dialog-ok", cx));
     let names = project_names(&workspace, cx);
     assert_eq!(names.len(), before - 1);
@@ -2925,4 +2925,183 @@ fn welcome_opens_project_form(cx: &mut TestAppContext) {
     step(cx, handle, |window, cx| window.press("enter", cx));
     assert_eq!(project_names(&workspace, cx), ["Pertama"]);
     assert_eq!(stored_project(&workspace, cx).name, "Pertama");
+}
+
+fn temp_folder(tag: &str) -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let folder = std::env::temp_dir().join(format!("openboard-desktop-{tag}-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+fn read_json(path: &std::path::Path) -> String {
+    std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+}
+
+/// Nama semua project di store, termasuk yang di-archive (export ikut membawanya).
+fn all_names(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| workspace.read(cx).store.projects(true).unwrap().into_iter().map(|p| p.name).collect())
+}
+
+/// Nama project di dalam file export.
+fn exported_names(path: &std::path::Path) -> Vec<String> {
+    let store = ProjectStore::open(":memory:".into()).expect("store memory");
+    store.import_json(read_json(path), ImportMode::Replace).expect("import hasil export");
+    store.projects(true).unwrap().into_iter().map(|p| p.name).collect()
+}
+
+/// File export berisi satu project baru "Dari file".
+fn import_source(folder: &std::path::Path) -> std::path::PathBuf {
+    let store = ProjectStore::open(":memory:".into()).expect("store memory");
+    store.create_project("Dari file".into()).expect("project");
+    let path = folder.join("sumber.json");
+    std::fs::write(&path, store.export_json().unwrap()).unwrap();
+    path
+}
+
+/// Tekan Ctrl Shift I dan jawab dialog file dengan `path`.
+fn import_file(cx: &mut TestAppContext, handle: AnyWindowHandle, path: std::path::PathBuf) {
+    step(cx, handle, |window, cx| window.press("ctrl-shift-i", cx));
+    cx.simulate_path_prompt_response(|_| Some(vec![path]));
+    cx.run_until_parked();
+}
+
+fn message(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> Option<String> {
+    cx.update(|cx| workspace.read(cx).error.clone())
+}
+
+#[gpui_kit::test]
+fn export_writes_file(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let folder = temp_folder("export");
+    let path = folder.join("semua.json");
+    step(cx, handle, |window, cx| window.press("ctrl-shift-e", cx));
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    assert_eq!(exported_names(&path), all_names(&workspace, cx));
+    assert_eq!(message(&workspace, cx), None);
+    // Tujuan yang tidak bisa ditulis (folder) jadi pesan error.
+    step(cx, handle, |window, cx| window.press("ctrl-shift-e", cx));
+    cx.simulate_new_path_selection(|_| Some(folder.clone()));
+    cx.run_until_parked();
+    let error = message(&workspace, cx).expect("pesan error");
+    assert!(error.starts_with(&format!("Couldn't write {}: ", folder.display())), "{error}");
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[gpui_kit::test]
+fn export_project_writes_only_it(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let folder = temp_folder("export-project");
+    let path = folder.join("satu.json");
+    let project = stored_project(&workspace, cx);
+    assert_eq!(crate::transfer::export_name(Some(&project)), format!("OpenBoard {}.json", project.key));
+    assert_eq!(crate::transfer::export_name(None), "OpenBoard.json");
+    pick(cx, handle, "project-menu".into(), 6);
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    assert_eq!(exported_names(&path), [project.name]);
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[gpui_kit::test]
+fn import_merges(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let folder = temp_folder("merge");
+    let source = import_source(&folder);
+    let before = project_names(&workspace, cx);
+    import_file(cx, handle, source.clone());
+    step(cx, handle, |window, cx| window.click("choice-cancel", cx));
+    assert_eq!(project_names(&workspace, cx), before);
+    import_file(cx, handle, source);
+    step(cx, handle, |window, cx| window.click("choice-0", cx));
+    let after = project_names(&workspace, cx);
+    assert_eq!(after.len(), before.len() + 1);
+    assert!(after.contains(&"Dari file".to_string()));
+    let notice = Some("Imported 1 projects and 0 work items.".to_string());
+    assert_eq!(message(&workspace, cx), notice);
+    assert_eq!(cx.update(|cx| workspace.read(cx).notice.clone()), notice);
+    step(cx, handle, |window, cx| window.click("error-ok", cx));
+    assert_eq!(message(&workspace, cx), None);
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[gpui_kit::test]
+fn import_replace_backs_up_first(cx: &mut TestAppContext) {
+    let folder = temp_folder("replace");
+    let path = folder.join("OpenBoard.sqlite");
+    let store = ProjectStore::open(path.display().to_string()).expect("store file");
+    store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    let opts = Options { store: Some(path), ..options() };
+    let (handle, workspace) = open_with(cx, store, opts, 3000.0, 1000.0);
+    let before = all_names(&workspace, cx);
+    import_file(cx, handle, import_source(&folder));
+    step(cx, handle, |window, cx| window.click("choice-1", cx));
+    assert_eq!(all_names(&workspace, cx), ["Dari file"]);
+    assert_eq!(exported_names(&folder.join("Backups/OpenBoard 2026-11-18 before import.json")), before);
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[gpui_kit::test]
+fn import_replace_stops_without_backup(cx: &mut TestAppContext) {
+    let folder = temp_folder("no-backup");
+    let stopped = Some("Couldn't write a backup first, so nothing was replaced.".to_string());
+    // Store `:memory:` tidak punya folder backup.
+    let (handle, workspace) = open(cx);
+    let before = project_names(&workspace, cx);
+    import_file(cx, handle, import_source(&folder));
+    step(cx, handle, |window, cx| window.click("choice-1", cx));
+    assert_eq!(message(&workspace, cx), stopped);
+    assert_eq!(project_names(&workspace, cx), before);
+    step(cx, handle, |window, cx| window.click("error-ok", cx));
+    // `Backups` berupa file biasa: folder tidak bisa dibuat.
+    std::fs::write(folder.join("Backups"), "").unwrap();
+    cx.update(|cx| workspace.update(cx, |w, _| w.store_path = Some(folder.join("OpenBoard.sqlite"))));
+    import_file(cx, handle, folder.join("sumber.json"));
+    step(cx, handle, |window, cx| window.click("choice-1", cx));
+    assert_eq!(message(&workspace, cx), stopped);
+    assert_eq!(project_names(&workspace, cx), before);
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[gpui_kit::test]
+fn backup_once_a_day_keeps_fourteen(cx: &mut TestAppContext) {
+    let folder = temp_folder("backup");
+    let backups = folder.join("Backups");
+    std::fs::create_dir_all(&backups).unwrap();
+    for day in 1..=16 {
+        std::fs::write(backups.join(format!("OpenBoard 2026-10-{day:02}.json")), "lama").unwrap();
+    }
+    let store = ProjectStore::open(":memory:".into()).expect("store memory");
+    let opts = Options { store: Some(folder.join("OpenBoard.sqlite")), ..options() };
+    let (_, workspace) = open_with(cx, store, opts, 1200.0, 800.0);
+    let names = || {
+        let mut names: Vec<String> =
+            std::fs::read_dir(&backups).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    };
+    workspace.update(cx, |w, cx| w.start_polling(cx));
+    cx.run_until_parked();
+    let kept = names();
+    assert_eq!(kept.len(), 14);
+    assert_eq!(kept.first().unwrap(), "OpenBoard 2026-10-04.json");
+    let today = backups.join("OpenBoard 2026-11-18.json");
+    assert_eq!(kept.last().unwrap(), "OpenBoard 2026-11-18.json");
+    // Hari yang sama tidak ditulis ulang.
+    std::fs::write(&today, "tetap").unwrap();
+    workspace.update(cx, |w, cx| w.back_up(cx));
+    cx.run_until_parked();
+    assert_eq!(read_json(&today), "tetap");
+    // Dicek lagi setelah 3600 putaran poll.
+    std::fs::remove_file(&today).unwrap();
+    for _ in 0..3599 {
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+    }
+    assert!(!today.exists());
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(today.exists());
+    std::fs::remove_dir_all(folder).ok();
 }

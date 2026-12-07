@@ -41,6 +41,8 @@ impl Appearance {
 /// `Workspace::new` menerimanya utuh supaya test bisa mengatur semuanya.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
+    /// File store, untuk folder backup; `None` untuk store `:memory:`.
+    pub store: Option<PathBuf>,
     /// File settings; `None` untuk store `:memory:`.
     pub settings_path: Option<PathBuf>,
     /// `OPENBOARD_APPEARANCE`.
@@ -76,6 +78,7 @@ impl Config {
             None => None,
         };
         let options = Options {
+            store: (store != ":memory:").then(|| PathBuf::from(&store)),
             settings_path: Settings::path_for(&store),
             appearance: var("OPENBOARD_APPEARANCE").map(|v| Appearance::parse(Some(&v))),
             view: view.as_deref().and_then(View::parse),

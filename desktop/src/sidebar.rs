@@ -224,7 +224,6 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
 }
 
 /// Menu satu project untuk dot di bawah dan tombol `dots` di header halaman.
-/// Export menyusul di F4.8.
 pub fn project_items(workspace: &Workspace, project: &Project) -> Vec<MenuItem> {
     let mut items = Vec::new();
     let (pid, icon) = (project.id.clone(), project.icon.clone());
@@ -260,6 +259,11 @@ pub fn project_items(workspace: &Workspace, project: &Project) -> Vec<MenuItem> 
     items.push(MenuItem::new("Archived work items", move |ws: &mut Workspace, _, cx| {
         ws.open_project(pid.clone(), cx);
         ws.go(View::Archived, cx);
+    }));
+    let target = project.clone();
+    items.push(MenuItem::new("Export project…", move |ws: &mut Workspace, window, cx| {
+        let project = ws.projects.iter().find(|p| p.id == target.id).cloned().unwrap_or_else(|| target.clone());
+        ws.export(Some(project), window, cx);
     }));
     let pid = project.id.clone();
     items.push(MenuItem::new("Archive project", move |ws: &mut Workspace, _, cx| {
