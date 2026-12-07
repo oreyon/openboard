@@ -16,6 +16,7 @@ actions!(
         MoveNext,
         MovePrev,
         DoneSelected,
+        NewItem,
         Project1,
         Project2,
         Project3,
@@ -42,6 +43,7 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("ctrl-]", MoveNext, c),
             KeyBinding::new("ctrl-[", MovePrev, c),
             KeyBinding::new("ctrl-enter", DoneSelected, c),
+            KeyBinding::new("ctrl-n", NewItem, c),
             KeyBinding::new("alt-1", Project1, c),
             KeyBinding::new("alt-2", Project2, c),
             KeyBinding::new("alt-3", Project3, c),
@@ -74,6 +76,12 @@ pub fn handlers(root: Div, cx: &mut Context<Workspace>) -> Div {
     let root = on::<MoveNext>(root, cx, |w, cx| w.move_selected(1, cx));
     let root = on::<MovePrev>(root, cx, |w, cx| w.move_selected(-1, cx));
     let root = on::<DoneSelected>(root, cx, |w, cx| w.done_selected(cx));
+    // Form butuh window untuk field-nya, jadi tidak lewat `on`.
+    let root = root.on_action(cx.listener(|this, _: &NewItem, window, cx| {
+        if !this.blocked() {
+            this.new_item(None, window, cx);
+        }
+    }));
     let root = on::<Project1>(root, cx, |w, cx| w.open_nth_project(0, cx));
     let root = on::<Project2>(root, cx, |w, cx| w.open_nth_project(1, cx));
     let root = on::<Project3>(root, cx, |w, cx| w.open_nth_project(2, cx));

@@ -1,6 +1,6 @@
 //! Sidebar: satu project sekaligus, tab-nya, Pinned, Modules, Labels, lalu dot project di bawah.
-//! Port dari `linux/src/sidebar.rs`. Tombol New work item, Search, Settings, dan New project
-//! menyusul di F4 bersama dialognya, supaya tidak ada tombol mati.
+//! Port dari `linux/src/sidebar.rs`. Tombol Search, Settings, dan New project menyusul di F4
+//! bersama dialognya, supaya tidak ada tombol mati.
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
@@ -200,6 +200,19 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
                 .font_weight(FontWeight::BOLD)
                 .text_size(px(14.0))
                 .child("OpenBoard"),
+        )
+        .child(
+            row(
+                "side-new-item".into(),
+                parts::icon("compose", 16.0, fg.rgba()).into_any_element(),
+                "New work item".to_string(),
+                Some("Ctrl N".to_string()),
+                fg,
+                false,
+            )
+            .mt(px(10.0))
+            .on_click(cx.listener(|this, _, window, cx| this.new_item(None, window, cx)))
+            .test_support(),
         )
         .child(list.mt(px(10.0)))
         .child(project_dots(workspace, palette, cx))

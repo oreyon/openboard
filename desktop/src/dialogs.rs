@@ -7,6 +7,7 @@ use std::rc::Rc;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::*;
 
+use crate::forms::{self, TaskForm};
 use crate::parts;
 use crate::theme::{Palette, Rgb};
 use crate::workspace::Workspace;
@@ -33,6 +34,7 @@ type OnOk = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 pub enum Dialog {
     Prompt { title: SharedString, input: Entity<InputState>, on_ok: OnText, _subscription: Subscription },
     Confirm { message: SharedString, detail: SharedString, action: SharedString, on_ok: OnOk, focus: FocusHandle },
+    NewTask(Box<TaskForm>),
 }
 
 impl Dialog {
@@ -41,6 +43,7 @@ impl Dialog {
         match self {
             Dialog::Prompt { input, .. } => input.read(cx).focus_handle(cx),
             Dialog::Confirm { focus, .. } => focus.clone(),
+            Dialog::NewTask(form) => form.title.read(cx).focus_handle(cx),
         }
     }
 }
@@ -140,6 +143,10 @@ impl Workspace {
                 self.dialog = None;
                 on_ok(self, window, cx);
             }
+            Some(Dialog::NewTask(_)) => {
+                self.submit_task_form(window, cx);
+                return;
+            }
             None => return,
         }
         if window.focused(cx) == before {
@@ -160,7 +167,7 @@ pub fn overlays(workspace: &Workspace, palette: &Palette, cx: &mut Context<Works
                 .child(div().font_weight(FontWeight::SEMIBOLD).mb_3().child(title.clone()))
                 .child(div().id("dialog-input").child(Input::new(input)).test_support())
                 .child(buttons(palette, "OK", cx));
-            out.push(backdrop("dialog-backdrop", panel(palette, body)).into_any_element());
+            out.push(backdrop("dialog-backdrop", panel(palette, 360.0, body)).into_any_element());
         }
         Some(Dialog::Confirm { message, detail, action, focus, .. }) => {
             let mut text =
@@ -175,7 +182,19 @@ pub fn overlays(workspace: &Workspace, palette: &Palette, cx: &mut Context<Works
                 .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
                 .child(text)
                 .child(buttons(palette, action.clone(), cx));
-            out.push(backdrop("dialog-backdrop", panel(palette, body)).into_any_element());
+            out.push(backdrop("dialog-backdrop", panel(palette, 360.0, body)).into_any_element());
+        }
+        Some(Dialog::NewTask(form)) => {
+            // Escape dari title atau due sampai sebagai `Escape` milik Input; dari notes lewat
+            // binding `CONTEXT`, supaya tidak menutup panel task di belakang.
+            let body = div()
+                .id("dialog")
+                .key_context(CONTEXT)
+                .on_action(cx.listener(|this, _: &Escape, _, cx| this.close_dialog(cx)))
+                .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
+                .child(forms::task_form(workspace, form, palette, cx))
+                .child(buttons(palette, "Create", cx));
+            out.push(backdrop("dialog-backdrop", panel(palette, 520.0, body)).into_any_element());
         }
         None => {}
     }
@@ -198,7 +217,7 @@ pub fn overlays(workspace: &Workspace, palette: &Palette, cx: &mut Context<Works
             .on_action(cx.listener(|this, _: &CloseError, _, cx| this.close_error(cx)))
             .child(head)
             .child(div().flex().justify_end().mt_4().child(close));
-        out.push(backdrop("error-backdrop", panel(palette, body)).into_any_element());
+        out.push(backdrop("error-backdrop", panel(palette, 360.0, body)).into_any_element());
     }
     out
 }
@@ -213,9 +232,9 @@ fn buttons(palette: &Palette, action: impl Into<SharedString>, cx: &mut Context<
     div().flex().justify_end().gap_2().mt_4().child(cancel).child(ok)
 }
 
-fn panel(palette: &Palette, body: Stateful<Div>) -> Div {
+fn panel(palette: &Palette, width: f32, body: Stateful<Div>) -> Div {
     div()
-        .w(px(360.0))
+        .w(px(width))
         .p_4()
         .rounded(px(12.0))
         .bg(palette.card.rgba())

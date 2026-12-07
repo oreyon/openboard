@@ -2298,3 +2298,182 @@ fn act_keeps_shown_error(cx: &mut TestAppContext) {
     step(cx, handle, |window, cx| window.click("error-ok", cx));
     assert!(cx.update(|cx| workspace.read(cx).error.is_none()));
 }
+
+/// Form New work item yang terbuka; panic bila tidak ada.
+fn form_entities(
+    workspace: &Entity<Workspace>,
+    cx: &gpui_kit::App,
+) -> (
+    Entity<gpui_kit::component::input::InputState>,
+    Entity<crate::notes::NotesEditor>,
+    Entity<gpui_kit::component::input::InputState>,
+) {
+    match &workspace.read(cx).dialog {
+        Some(crate::dialogs::Dialog::NewTask(form)) => (form.title.clone(), form.notes.clone(), form.due.clone()),
+        _ => panic!("form New work item tidak terbuka"),
+    }
+}
+
+fn form_open(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| matches!(workspace.read(cx).dialog, Some(crate::dialogs::Dialog::NewTask(_))))
+}
+
+/// Ctrl N membuka form di lane To Do pertama dengan title fokus; Enter membuat task dan membukanya.
+#[gpui_kit::test]
+fn new_item_form_creates(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let before = task_count(&workspace, cx);
+    step(cx, handle, |window, cx| window.press("ctrl-n", cx));
+    assert!(form_open(&workspace, cx));
+    let todo = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.lanes.iter().find(|l| l.status == TaskStatus::Todo).unwrap().id.clone()
+    });
+    step(cx, handle, |window, cx| {
+        let (title, ..) = form_entities(&workspace, cx);
+        assert!(title.read(cx).focus_handle(cx).is_focused(window), "title tidak fokus");
+        window.input("Write the release notes", cx);
+    });
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert!(!form_open(&workspace, cx), "form tidak tertutup");
+    assert_eq!(task_count(&workspace, cx), before + 1);
+    let id = cx.update(|cx| workspace.read(cx).selected.clone()).expect("task baru tidak terbuka");
+    let task = stored_task(&workspace, cx, &id).unwrap();
+    assert_eq!(task.title, "Write the release notes");
+    assert_eq!(task.lane_id, todo);
+    assert_eq!(task.priority, openboard_core::Priority::NoPriority);
+    assert_eq!(task.kind, openboard_core::TaskKind::Task);
+    assert!(task.module_id.is_none() && task.due_date.is_none() && task.notes.is_empty());
+    cx.update(|cx| assert!(workspace.read(cx).error.is_none()));
+}
+
+/// Tombol Add work item; Status, Type, Priority, Module, notes, dan due tersimpan semua.
+#[gpui_kit::test]
+fn new_item_form_sets_every_field(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (lane, module) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        (ws.lanes[2].id.clone(), ws.modules.first().expect("sample tanpa module").id.clone())
+    });
+    step(cx, handle, |window, cx| window.click("add-item", cx));
+    step(cx, handle, |window, cx| window.input("Ship it", cx));
+    pick(cx, handle, "form-status".into(), 3);
+    pick(cx, handle, "form-kind".into(), 4);
+    pick(cx, handle, "form-priority".into(), 2);
+    pick(cx, handle, "form-module".into(), 2);
+    step(cx, handle, |window, cx| {
+        let (_, notes, _) = form_entities(&workspace, cx);
+        notes.update(cx, |n, cx| n.focus(window, cx));
+    });
+    step(cx, handle, |window, cx| window.input("Some notes", cx));
+    step(cx, handle, |window, cx| {
+        let (.., due) = form_entities(&workspace, cx);
+        due.update(cx, |d, cx| d.focus(window, cx));
+    });
+    step(cx, handle, |window, cx| window.input("2026-12-24", cx));
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    assert!(!form_open(&workspace, cx));
+    let id = cx.update(|cx| workspace.read(cx).selected.clone()).expect("task baru tidak terbuka");
+    let task = stored_task(&workspace, cx, &id).unwrap();
+    assert_eq!(task.title, "Ship it");
+    assert_eq!(task.lane_id, lane);
+    assert_eq!(task.kind, openboard_core::TaskKind::Bug);
+    assert_eq!(task.priority, openboard_core::Priority::High);
+    assert_eq!(task.module_id.as_deref(), Some(module.as_str()));
+    assert_eq!(task.notes, "Some notes");
+    assert_eq!(task.due_date.as_deref(), Some("2026-12-24"));
+}
+
+/// Title kosong ditolak core: error tampil, form dan isinya tetap. Tanggal salah: task tetap
+/// dibuat dan terbuka, error tampil.
+#[gpui_kit::test]
+fn new_item_form_keeps_title_on_error(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let before = task_count(&workspace, cx);
+    step(cx, handle, |window, cx| window.press("ctrl-n", cx));
+    step(cx, handle, |window, cx| window.input("   ", cx));
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    assert!(cx.update(|cx| workspace.read(cx).error.is_some()), "title kosong tidak ditolak");
+    assert!(form_open(&workspace, cx), "form tertutup oleh error");
+    assert_eq!(task_count(&workspace, cx), before);
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(cx.update(|cx| workspace.read(cx).error.is_none()));
+    assert!(form_open(&workspace, cx), "Escape pada error ikut menutup form");
+    step(cx, handle, |window, cx| {
+        let (title, ..) = form_entities(&workspace, cx);
+        assert_eq!(title.read(cx).value().as_ref(), "   ");
+        assert!(title.read(cx).focus_handle(cx).is_focused(window), "fokus tidak kembali ke title");
+        title.update(cx, |t, cx| t.set_value("Fix the date", window, cx));
+        let (.., due) = form_entities(&workspace, cx);
+        due.update(cx, |d, cx| d.set_value("next week", window, cx));
+    });
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    assert!(!form_open(&workspace, cx));
+    assert_eq!(task_count(&workspace, cx), before + 1);
+    cx.update(|cx| assert!(workspace.read(cx).error.is_some(), "tanggal salah tidak ditolak"));
+    let id = cx.update(|cx| workspace.read(cx).selected.clone()).expect("task tidak terbuka");
+    let task = stored_task(&workspace, cx, &id).unwrap();
+    assert_eq!(task.title, "Fix the date");
+    assert!(task.due_date.is_none());
+}
+
+/// Tombol plus di header lane List membuka form di lane itu.
+#[gpui_kit::test]
+fn new_item_form_from_list_lane(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, cx| window.click("mode-list", cx));
+    let lane = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.lanes.iter().find(|l| l.status == TaskStatus::Done).unwrap().id.clone()
+    });
+    step(cx, handle, |window, cx| window.click(name("list-add", &lane), cx));
+    cx.update(|cx| match &workspace.read(cx).dialog {
+        Some(crate::dialogs::Dialog::NewTask(form)) => assert_eq!(form.lane, lane),
+        _ => panic!("form tidak terbuka"),
+    });
+    step(cx, handle, |window, cx| window.input("Already shipped", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    let id = cx.update(|cx| workspace.read(cx).selected.clone()).expect("task tidak terbuka");
+    assert_eq!(stored_task(&workspace, cx, &id).unwrap().lane_id, lane);
+}
+
+/// Cancel, Escape dari title, dan Escape dari notes menutup form tanpa membuat task dan tanpa
+/// menutup panel task. Tanpa project: error "Create a project first.".
+#[gpui_kit::test]
+fn new_item_form_cancels(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let before = task_count(&workspace, cx);
+    let task = cx.update(|cx| shown_card(workspace.read(cx), 0).1);
+    step(cx, handle, |window, cx| window.click(name("card", &task), cx));
+    let selected = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).selected.clone());
+    assert_eq!(selected(cx).as_deref(), Some(task.as_str()));
+
+    step(cx, handle, |window, cx| window.click("side-new-item", cx));
+    assert!(form_open(&workspace, cx));
+    step(cx, handle, |window, cx| window.click("dialog-cancel", cx));
+    assert!(!form_open(&workspace, cx));
+
+    step(cx, handle, |window, cx| window.press("ctrl-n", cx));
+    step(cx, handle, |window, cx| window.input("Dropped", cx));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(!form_open(&workspace, cx), "Escape dari title tidak menutup form");
+
+    step(cx, handle, |window, cx| window.press("ctrl-n", cx));
+    step(cx, handle, |window, cx| {
+        let (_, notes, _) = form_entities(&workspace, cx);
+        notes.update(cx, |n, cx| n.focus(window, cx));
+    });
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(!form_open(&workspace, cx), "Escape dari notes tidak menutup form");
+    assert_eq!(selected(cx).as_deref(), Some(task.as_str()), "panel task ikut tertutup");
+    assert_eq!(task_count(&workspace, cx), before);
+
+    let store = ProjectStore::open(":memory:".into()).expect("store memory");
+    let (handle, workspace) = open_with(cx, store, options(), 3000.0, 1000.0);
+    step(cx, handle, |window, cx| window.press("ctrl-n", cx));
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert!(ws.dialog.is_none());
+        assert_eq!(ws.error.as_deref(), Some("Create a project first."));
+    });
+}

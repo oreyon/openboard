@@ -95,6 +95,7 @@ fn ui_icon(name: &str) -> Option<&'static str> {
         "kind-feature" => r#"<path d="M8 1.8l1.6 4.6L14.2 8l-4.6 1.6L8 14.2l-1.6-4.6L1.8 8l4.6-1.6z"/>"#,
         "kind-improvement" => r#"<circle cx="8" cy="8" r="6"/><path d="M8 11V5M5.5 7.5 8 5l2.5 2.5"/>"#,
         "plus" => r#"<path d="M8 3v10M3 8h10"/>"#,
+        "compose" => r#"<path d="M7.5 3H3v10h10V8.5M7 9l6-6"/>"#,
         "dots" => {
             r##"<g fill="#000" stroke="none"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></g>"##
         }
@@ -119,7 +120,7 @@ fn ui_icon(name: &str) -> Option<&'static str> {
 
 /// Semua nama icon UI; dipakai test supaya tiap nama punya SVG.
 #[cfg(test)]
-pub const UI_ICONS: [&str; 22] = [
+pub const UI_ICONS: [&str; 23] = [
     "home",
     "grid",
     "layers",
@@ -132,6 +133,7 @@ pub const UI_ICONS: [&str; 22] = [
     "kind-feature",
     "kind-improvement",
     "plus",
+    "compose",
     "dots",
     "close",
     "chevron",

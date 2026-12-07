@@ -10,6 +10,7 @@ mod buffer;
 mod dates;
 mod dialogs;
 mod env;
+mod forms;
 mod grain;
 // Parser Markdown editor notes; sebagian API baru dipakai di F3.6.
 #[allow(dead_code)]

@@ -75,7 +75,7 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
 }
 
 /// Toolbar Work items: jumlah item, chip module aktif (silang kembali ke semua item), lalu
-/// tombol Kanban dan List. "Add work item" menyusul di F4.
+/// tombol Kanban, List, dan Add work item.
 fn items_toolbar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let fg = palette.page_fg;
     let hidden = |lane: &&Lane| !workspace.list && !workspace.settings.backlog && lane.status == TaskStatus::Backlog;
@@ -109,7 +109,10 @@ fn items_toolbar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Work
             .on_click(cx.listener(move |this, _, _, cx| this.set_list(list, cx)));
         bar = bar.child(pill.test_support());
     }
-    bar.into_any_element()
+    let add = parts::primary("add-item", "Add work item", palette.accent)
+        .on_click(cx.listener(|this, _, window, cx| this.new_item(None, window, cx)))
+        .test_support();
+    bar.child(add).into_any_element()
 }
 
 /// Toolbar halaman daftar (`bar` di GTK): icon, judul tebal, jumlah, lalu tombol di kanan.

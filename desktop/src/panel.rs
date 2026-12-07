@@ -517,14 +517,25 @@ fn choice(
     palette: &Palette,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let fg = palette.sidebar_fg;
+    choice_with(id, label.into(), items, palette.sidebar_fg, palette.border, cx)
+}
+
+/// Tombol pilihan dengan dropdown menu; dipakai panel dan form.
+pub(crate) fn choice_with(
+    id: &'static str,
+    label: SharedString,
+    items: Vec<MenuItem>,
+    fg: Rgb,
+    border: Rgba,
+    cx: &mut Context<Workspace>,
+) -> impl IntoElement + use<> {
     Button::new(id)
         .label(label)
         .small()
         .w(px(150.0))
         .bg(fg.alpha(0.08))
         .border_1()
-        .border_color(palette.border)
+        .border_color(border)
         .text_color(fg.rgba())
         .dropdown_menu_with_anchor(Anchor::TopRight, menu::builder(cx.weak_entity(), items))
 }
