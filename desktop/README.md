@@ -2,17 +2,28 @@
 
 A prototype of the OpenBoard window on [GPUI](https://www.gpui.rs) (through `gpui-kit`), for Windows
 first, on the same Rust core as the macOS and Linux apps. It exists to decide whether a GPUI app is
-worth building: it shows the board only (lanes, cards, drag between and within lanes, a New task
-field per lane), with no task panel, dialogs, or installer.
+worth building: it has the sidebar and every page (Home, Overview, Kanban and List with Filters and
+Display, Modules, Labels, Archived), one-field prompts and delete confirmations, and picks up
+changes from the `openboard` command within a second. No task panel, forms, Settings, Ctrl K, or
+installer yet.
 
 ## Layout
 
 - `src/main.rs` starts the app and loads the Inter font; `src/env.rs` reads the environment below.
-- `src/workspace.rs` the window: sidebar and page. `src/board.rs` the Kanban board.
-- `src/theme.rs` colors for light and dark, ported from the GTK app; `src/assets.rs` the icons.
+- `src/workspace.rs` the window, its state, reload (render never reads the store), and `act` for
+  every write. `src/sidebar.rs` the sidebar; `src/board.rs` the Kanban board; `src/pages/` Home,
+  Overview, List, Modules, Labels, Archived, and the Filters and Display menus (`menus.rs`).
+- `src/parts.rs` shared chips, rows, and blocks; `src/menu.rs` context menus; `src/dialogs.rs`
+  prompts and confirmations; `src/settings.rs` the GTK app's `settings` file beside the store;
+  `src/dates.rs` and `src/state.rs` dates and view state.
+- `src/theme.rs` colors for light and dark, ported from the GTK app; `src/grain.rs` the theme grain
+  (the GTK app's 128 px tile, drawn at 64 px over the window, half strength on the page, cached);
+  `src/assets.rs` the icons.
 - `src/ui_tests.rs` headless UI tests (`test-support`): click, type, drag, IME composition.
 - `tools/measure.ps1` start time, working set, idle and minimized CPU (`METRIC` lines).
-- `tools/shot.ps1` a PNG of the window through `PrintWindow`, light or dark.
+- `tools/shot.ps1` a PNG of the window through `PrintWindow`, light or dark, any view and project.
+- `tools/agent-check.mjs` adds a task with the `openboard` command and prints how long the window
+  took to show it (`AGENT delay_ms=`).
 - `tools/licenses.mjs` checks every dependency's license for Windows and Linux targets.
 
 ## Toolchain
@@ -37,6 +48,10 @@ The first build compiles about 500 crates.
 | `OPENBOARD_SEED` | Export file imported when the store has no projects (e.g. `samples/sample-data.json`). |
 | `OPENBOARD_APPEARANCE` | `light`, `dark`, or unset to follow the system. |
 | `OPENBOARD_STARTUP_LOG` | File that gets the Unix time in ms of the first frame. |
+| `OPENBOARD_VIEW` | First page: `home`, `overview`, `board`, `list`, `modules`, `labels`, `archived`. |
+| `OPENBOARD_PROJECT` | Key of the project to open (e.g. `WEB`). |
+| `OPENBOARD_TODAY` | A fixed day (`YYYY-MM-DD`, at 23:59) for due dates and the greeting. |
+| `OPENBOARD_RELOAD_LOG` | File that gets one line of Unix ms per frame after a reload from polling. |
 
 ```powershell
 $env:OPENBOARD_STORE = "$env:TEMP\ob\store.sqlite"; $env:OPENBOARD_SEED = "$PWD\samples\sample-data.json"
@@ -58,7 +73,9 @@ not comparable. Close other builds and apps while measuring.
 
 ## Status
 
-Prototype, December 2026, Ryzen 5 3600, 144 Hz display, board of the sample project:
+Prototype, December 2026, Ryzen 5 3600, 144 Hz display, board of the sample project (last run
+after the pages and grain: 252 ms, 60 MB, 0.10 % idle, 0.10 % minimized; a change from the command
+shows within a second, 27 to 413 ms in two runs):
 
 | | Result | Limit |
 |---|---|---|
