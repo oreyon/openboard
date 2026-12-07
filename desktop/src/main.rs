@@ -9,6 +9,9 @@ mod board;
 mod buffer;
 mod dates;
 mod dialogs;
+// Data picker emoji; dipakai picker di F4.5.
+#[allow(dead_code)]
+mod emoji;
 mod env;
 mod forms;
 mod grain;
