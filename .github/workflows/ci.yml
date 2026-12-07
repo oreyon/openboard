@@ -1,6 +1,7 @@
-# Checks the Rust core's formatting and lints and runs its tests on every push and pull request. The core holds all
-# the rules, so this catches most mistakes; it runs on Linux because it's fast
-# and free. The app itself is built by the release workflow on a Mac.
+# Checks formatting and lints and runs the tests on every push and pull request. The core holds all
+# the rules, so its job catches most mistakes; it runs on Linux because it's fast and free. The
+# desktop app (desktop/, GPUI on the same core) gets the same three checks on Windows and Linux. The
+# macOS app is built by the release workflow on a Mac.
 name: CI
 
 on:
@@ -30,22 +31,32 @@ jobs:
         run: cargo test --locked
         working-directory: core
 
-  # The Linux app: the same three checks, with GTK 4 installed for it to build against.
-  linux:
-    runs-on: ubuntu-latest
+  # The desktop app on Windows and Linux. desktop/rust-toolchain.toml picks the Rust version; on
+  # Linux it needs the Wayland, X11, font, and Vulkan headers to build against.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
-      - name: GTK 4
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev
+      - name: System libraries
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+          libxcb1-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libvulkan-dev
+          libssl-dev libzstd-dev
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: linux
+          workspaces: desktop
       - name: Formatting
         run: cargo fmt --check
-        working-directory: linux
+        working-directory: desktop
       - name: Lints
-        run: cargo clippy --locked --all-targets -- -D warnings
-        working-directory: linux
+        run: cargo clippy --locked --no-deps --all-targets -- -D warnings
+        working-directory: desktop
       - name: Tests
         run: cargo test --locked
-        working-directory: linux
+        working-directory: desktop

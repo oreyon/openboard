@@ -1,10 +1,12 @@
 #!/bin/sh
 # Installs OpenBoard for this user: the `openboard` executable (the app, and the agent command when
-# given arguments), a desktop entry, and the icon. Nothing needs root.
+# given arguments), a desktop entry, and the icon. No GTK and nothing that needs root.
 #
 # From a release download: run ./install.sh in the unpacked folder; it installs the binary beside it.
-# From the source: it builds first. Needs Rust (rustup) and the GTK 4 headers:
-#   sudo apt install build-essential libgtk-4-dev
+# From the source: it builds first. Needs Rust (rustup) and these headers (Ubuntu 24.04):
+#   sudo apt install build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev \
+#     libwayland-dev libxcb1-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libvulkan-dev \
+#     libssl-dev libzstd-dev
 # The font and the other app icons are inside the binary.
 set -eu
 cd "$(dirname "$0")"
@@ -12,8 +14,8 @@ cd "$(dirname "$0")"
 if [ -x ./openboard ] && [ -f ./openboard.png ]; then
   binary=./openboard icon=./openboard.png
 else
-  cargo build --release
-  binary=target/release/openboard icon=../site/shared/icons/columns-dark.png
+  cargo build --release --locked
+  binary="${CARGO_TARGET_DIR:-target}/release/openboard-desktop" icon=../site/shared/icons/columns-dark.png
 fi
 
 bin="${XDG_BIN_HOME:-$HOME/.local/bin}"
