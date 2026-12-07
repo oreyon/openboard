@@ -70,7 +70,7 @@ where it is.
 
 ## Windows and Linux
 
-The same Rust core with a [GPUI](https://www.gpui.rs) window, in `desktop/`. Windows 10 or later;
+The same Rust core with a [GPUI](https://www.gpui.rs) window, in `desktop/`. Windows, or
 Linux on Wayland or X11 with Vulkan (Ubuntu 24.04 or later).
 
 From a release: download `OpenBoard-windows-x86_64.zip` or `OpenBoard-linux-x86_64.tar.gz` from the
