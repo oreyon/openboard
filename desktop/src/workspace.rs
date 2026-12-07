@@ -73,6 +73,8 @@ pub type CardBounds = Rc<RefCell<HashMap<String, Vec<(String, Bounds<Pixels>)>>>
 
 pub struct NewTask {
     pub lane_id: String,
+    /// Dibuka dari tombol plus di header lane: task baru masuk paling atas.
+    pub at_top: bool,
     pub state: Entity<InputState>,
     _subscription: Subscription,
 }
@@ -360,7 +362,7 @@ impl Workspace {
     }
 
     /// Buka field "New task" di bawah lane dan fokuskan.
-    pub fn open_new_task(&mut self, lane_id: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn open_new_task(&mut self, lane_id: String, at_top: bool, window: &mut Window, cx: &mut Context<Self>) {
         let state = cx.new(|cx| InputState::new(window, cx).placeholder("Task title"));
         state.update(cx, |state, cx| state.focus(window, cx));
         let subscription = cx.subscribe_in(&state, window, |this, _, event: &InputEvent, window, cx| match event {
@@ -368,7 +370,7 @@ impl Workspace {
             InputEvent::Blur => this.close_new_task(cx),
             _ => {}
         });
-        self.new_task = Some(NewTask { lane_id, state, _subscription: subscription });
+        self.new_task = Some(NewTask { lane_id, at_top, state, _subscription: subscription });
         cx.notify();
     }
 
@@ -384,8 +386,8 @@ impl Workspace {
         if title.is_empty() {
             return;
         }
-        let lane_id = new_task.lane_id.clone();
-        if self.act(self.store.create_task(lane_id, title, false), cx).is_some() {
+        let (lane_id, at_top) = (new_task.lane_id.clone(), new_task.at_top);
+        if self.act(self.store.create_task(lane_id, title, at_top), cx).is_some() {
             state.update(cx, |state, cx| state.clean(window, cx));
         }
     }

@@ -625,3 +625,170 @@ fn sidebar_hidden_by_setting(cx: &mut TestAppContext) {
         assert!(window.find("page-items").visible());
     });
 }
+
+/// Lane yang tampil di board dan card pertamanya.
+fn shown_card(workspace: &Workspace, lane: usize) -> (String, String) {
+    let lane = &workspace.lanes[lane];
+    let task = workspace.shown(lane).first().map(|t| t.id.clone()).expect("lane tanpa card");
+    (lane.id.clone(), task)
+}
+
+fn stored_task(workspace: &Entity<Workspace>, cx: &mut TestAppContext, id: &str) -> Option<TaskItem> {
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.store.tasks(ws.pid.clone()).unwrap().into_iter().find(|t| t.id == id)
+    })
+}
+
+#[gpui_kit::test]
+fn card_menu_moves_and_archives(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (lanes, task) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        (ws.lanes.clone(), shown_card(ws, 0).1)
+    });
+    // Item pertama: Move to lane kedua (lane sendiri tidak ditawarkan).
+    step(cx, handle, |window, cx| window.right_click(name("card", &task), cx));
+    step(cx, handle, |window, _| assert!(window.find("popup-menu").visible(), "menu card tidak terbuka"));
+    step(cx, handle, |window, cx| window.press("down", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    let moved = stored_task(&workspace, cx, &task).expect("task hilang");
+    assert_eq!(moved.lane_id, lanes[1].id);
+    step(cx, handle, |window, _| {
+        assert!(window.find(name("card", &task)).path().contains(&name("lane", &lanes[1].id)))
+    });
+
+    // Lalu Archive: lewati Move to (lane lain) dan Pin to sidebar.
+    step(cx, handle, |window, cx| window.right_click(name("card", &task), cx));
+    for _ in 0..lanes.len() + 1 {
+        step(cx, handle, |window, cx| window.press("down", cx));
+    }
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert!(stored_task(&workspace, cx, &task).is_none(), "task masih ada di board");
+    let archived = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.store.archived_tasks(ws.pid.clone()).unwrap()
+    });
+    assert!(archived.iter().any(|t| t.id == task), "task tidak ter-archive");
+    step(cx, handle, |window, _| assert!(window.try_find(name("card", &task)).is_none()));
+}
+
+#[gpui_kit::test]
+fn lane_menu_renames(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let lane = cx.update(|cx| workspace.read(cx).lanes[1].id.clone());
+    step(cx, handle, |window, cx| window.click(name("lane-menu", &lane), cx));
+    step(cx, handle, |window, _| assert!(window.find("popup-menu").visible(), "menu lane tidak terbuka"));
+    step(cx, handle, |window, cx| window.press("down", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    step(cx, handle, |window, cx| {
+        assert!(window.find("dialog-input").visible(), "prompt rename tidak terbuka");
+        window.input("Ready 🚀", cx);
+        window.press("enter", cx);
+    });
+    let renamed = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.store.lanes(ws.pid.clone()).unwrap().into_iter().find(|l| l.id == lane).unwrap().name
+    });
+    assert_eq!(renamed, "Ready 🚀");
+    cx.update(|cx| assert!(workspace.read(cx).dialog.is_none()));
+}
+
+#[gpui_kit::test]
+fn new_task_at_top(cx: &mut TestAppContext) {
+    const TITLE: &str = "Paling atas";
+    let (handle, workspace) = open(cx);
+    let lane = cx.update(|cx| lane_with_cards(workspace.read(cx), 2));
+    step(cx, handle, |window, cx| window.click(name("lane-add", &lane), cx));
+    step(cx, handle, |window, cx| {
+        assert!(window.find(name("new-task-input", &lane)).visible());
+        window.input(TITLE, cx);
+        window.press("enter", cx);
+    });
+    let (order, created) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let created = ws.store.tasks(ws.pid.clone()).unwrap().into_iter().find(|t| t.title == TITLE).expect("task");
+        (lane_order(ws, &lane), created.id)
+    });
+    assert_eq!(order[0], created, "task baru tidak di paling atas");
+    step(cx, handle, |window, _| {
+        assert!(window.find(name("card", &created)).path().contains(&name("lane", &lane)));
+    });
+}
+
+#[gpui_kit::test]
+fn list_shows_lanes_and_tasks(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, cx| window.click("mode-list", cx));
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert!(ws.list && ws.settings.list, "mode List tidak tersimpan");
+    });
+    let shown: Vec<String> = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.lanes.iter().flat_map(|lane| ws.shown(lane)).map(|t| t.id.clone()).collect()
+    });
+    assert!(!shown.is_empty());
+    step(cx, handle, |window, _| {
+        assert!(window.try_find("board").is_none(), "board masih tampil di List");
+        for id in &shown {
+            let row = window.find(name("row", id));
+            assert!(row.path().contains(&ElementId::from("page-items")), "baris {id} di luar page-items");
+            assert!(window.try_find(name("card", id)).is_none());
+        }
+    });
+    // Klik baris memilih task.
+    step(cx, handle, |window, cx| window.click(name("row", &shown[0]), cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).selected.as_deref(), Some(shown[0].as_str())));
+
+    step(cx, handle, |window, cx| window.click("mode-kanban", cx));
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert!(!ws.list && !ws.settings.list);
+    });
+    step(cx, handle, |window, _| {
+        assert!(window.find(name("card", &shown[0])).visible());
+        assert!(window.try_find(name("row", &shown[0])).is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn drag_with_filter_keeps_order(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    // Lane bukan Done dengan minimal tiga task; hanya task ke-1 dan ke-3 yang berlabel.
+    let (lane, before, label) = cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let lane = ws
+                .lanes
+                .iter()
+                .find(|l| l.status != TaskStatus::Done && ws.tasks.iter().filter(|t| t.lane_id == l.id).count() >= 3)
+                .expect("lane dengan tiga task")
+                .id
+                .clone();
+            let label = ws.labels[0].id.clone();
+            let before = lane_order(ws, &lane);
+            for (i, id) in before.iter().enumerate() {
+                let labels = if i == 0 || i == 2 { vec![label.clone()] } else { vec![] };
+                ws.store.set_task_labels(id.clone(), labels).expect("set label");
+            }
+            ws.reload();
+            ws.show_items(crate::state::Filter::label(&label), cx);
+            (lane, before, label)
+        })
+    });
+    let (first, third) = (before[0].clone(), before[2].clone());
+    step(cx, handle, |window, cx| {
+        assert!(window.try_find(name("card", &before[1])).is_none(), "filter label tidak menyaring");
+        // Card pertama dijatuhkan tepat di atas card ketiga. Index lane utuh = 1 (setelah task
+        // tanpa label); index dari card yang tampil saja = 0 dan urutan tidak berubah.
+        let target = window.find(name("card", &third)).bounds();
+        let from = window.find(name("card", &first)).bounds().center();
+        window.drag(from, point(target.center().x, target.center().y - px(5.0)), cx);
+    });
+    let mut expected: Vec<String> = before.iter().filter(|id| **id != first).cloned().collect();
+    let at = expected.iter().position(|id| *id == third).unwrap();
+    expected.insert(at, first.clone());
+    assert_ne!(expected, before);
+    let after = cx.update(|cx| lane_order(workspace.read(cx), &lane));
+    assert_eq!(after, expected, "urutan lane utuh rusak (label {label})");
+}

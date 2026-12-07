@@ -9,13 +9,13 @@ mod modules;
 mod overview;
 
 use gpui_kit::*;
-use openboard_core::Project;
+use openboard_core::{Lane, Project, TaskStatus};
 
 use crate::board;
 use crate::menu;
 use crate::parts;
 use crate::sidebar;
-use crate::state::View;
+use crate::state::{Filter, View};
 use crate::theme::Palette;
 use crate::workspace::Workspace;
 
@@ -47,7 +47,8 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
                     .test_support()
                     .into_any_element()
             };
-            shell(workspace, palette, project, "layers", "Work items", None, body, cx)
+            let toolbar = items_toolbar(workspace, palette, cx);
+            shell(workspace, palette, project, "layers", "Work items", Some(toolbar), body, cx)
         }
         View::Modules => {
             shell(workspace, palette, project, "cube", "Modules", None, modules::page(workspace, palette, cx), cx)
@@ -59,6 +60,43 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
             shell(workspace, palette, project, "archive", "Archived", None, archived::page(workspace, palette, cx), cx)
         }
     }
+}
+
+/// Toolbar Work items: jumlah item, chip module aktif (silang kembali ke semua item), lalu
+/// tombol Kanban dan List. "Add work item" menyusul di F4.
+fn items_toolbar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
+    let fg = palette.page_fg;
+    let hidden = |lane: &&Lane| !workspace.list && !workspace.settings.backlog && lane.status == TaskStatus::Backlog;
+    let count: usize = workspace.lanes.iter().filter(|l| !hidden(l)).map(|lane| workspace.shown(lane).len()).sum();
+    let mut bar = head_row(palette).py(px(8.0)).child(parts::badge(count, fg)).child(div().flex_1());
+    let module = workspace.modules.iter().find(|m| Some(&m.id) == workspace.filter.module.as_ref());
+    if let Some(module) = module {
+        let chip = parts::pill("module-filter", module.name.clone(), fg, true)
+            .child(parts::icon("close", 12.0, fg.alpha(0.75)))
+            .on_click(cx.listener(|this, _, _, cx| this.show_items(Filter::default(), cx)));
+        bar = bar.child(chip);
+    }
+    for (list, icon, title, id) in [(false, "kanban", "Kanban", "mode-kanban"), (true, "list", "List", "mode-list")] {
+        let pill = div()
+            .id(id)
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .px(px(10.0))
+            .py(px(3.0))
+            .rounded(px(6.0))
+            .cursor_pointer()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(fg.rgba())
+            .bg(fg.alpha(if workspace.list == list { 0.22 } else { 0.1 }))
+            .hover(move |style| style.bg(fg.alpha(0.16)))
+            .child(parts::icon(icon, 14.0, fg.rgba()))
+            .child(title)
+            .on_click(cx.listener(move |this, _, _, cx| this.set_list(list, cx)));
+        bar = bar.child(pill.test_support());
+    }
+    bar.into_any_element()
 }
 
 /// Header plus isi, ditumpuk vertikal mengisi kartu halaman.
