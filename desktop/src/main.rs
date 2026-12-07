@@ -123,18 +123,57 @@ fn open_store(config: &Config) -> Result<Arc<ProjectStore>, String> {
     Ok(store)
 }
 
-/// Daftarkan Inter dan kembalikan nama family-nya. Di Windows (DirectWrite) namanya
-/// `Inter Variable Text`; platform lain bisa `Inter Variable` atau `Inter`, jadi dicek dari daftar font.
+/// Daftarkan Inter dan kembalikan nama family yang dipakai.
 fn load_font(cx: &mut App) -> SharedString {
     if let Err(error) = cx.text_system().add_fonts(vec![Cow::Borrowed(INTER)]) {
         eprintln!("openboard-desktop: Inter gagal dimuat: {error}");
     }
-    let names = cx.text_system().all_font_names();
-    match ["Inter Variable", "Inter Variable Text", "Inter"].into_iter().find(|name| names.iter().any(|n| n == name)) {
-        Some(name) => name.into(),
-        None => {
-            eprintln!("openboard-desktop: family Inter tidak ditemukan, pakai Segoe UI");
-            "Segoe UI".into()
+    pick_family(&cx.text_system().all_font_names())
+}
+
+/// Nama family Inter beda per platform: `Inter Variable Text` di Windows (DirectWrite),
+/// `Inter Variable` di Linux (cosmic-text). Kalau tidak ada sama sekali, pakai font sistem.
+fn pick_family(names: &[String]) -> SharedString {
+    let first_of = |wanted: &[&'static str]| wanted.iter().copied().find(|name| names.iter().any(|n| n == name));
+    if let Some(name) = first_of(&["Inter Variable", "Inter Variable Text", "Inter"]) {
+        return name.into();
+    }
+    let fallback: SharedString = if cfg!(windows) {
+        "Segoe UI".into()
+    } else {
+        match first_of(&["Noto Sans", "DejaVu Sans", "Liberation Sans"]) {
+            Some(name) => name.into(),
+            None => names.first().cloned().unwrap_or_default().into(),
         }
+    };
+    eprintln!("openboard-desktop: family Inter tidak ditemukan, pakai {fallback}");
+    fallback
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pick_family;
+
+    fn pick(names: &[&str]) -> String {
+        pick_family(&names.iter().map(|name| name.to_string()).collect::<Vec<_>>()).to_string()
+    }
+
+    #[test]
+    fn inter_wins_over_system_fonts() {
+        assert_eq!(pick(&["DejaVu Sans", "Inter Variable"]), "Inter Variable");
+        assert_eq!(pick(&["Segoe UI", "Inter Variable Text"]), "Inter Variable Text");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn without_inter_windows_uses_segoe() {
+        assert_eq!(pick(&["Arial"]), "Segoe UI");
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn without_inter_uses_a_font_that_exists() {
+        assert_eq!(pick(&["Liberation Sans", "DejaVu Sans"]), "DejaVu Sans");
+        assert_eq!(pick(&["Ubuntu", "Unifont"]), "Ubuntu");
     }
 }
