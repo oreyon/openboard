@@ -65,18 +65,20 @@ fn emoji_catalog() -> Vec<Emoji> {
     let Ok(bytes) = gio::resources_lookup_data("/org/gtk/libgtk/emoji/en.data", gio::ResourceLookupFlags::NONE) else {
         return Vec::new();
     };
-    let Ok(shape) = glib::VariantType::new("a(aussasu)") else { return Vec::new() };
-    let data = glib::Variant::from_bytes_with_type(&bytes, &shape);
-    if !data.is_normal_form() {
+    // Newer GTK (4.24 has it) lists the keywords twice, so the group is the last field, not the fifth.
+    let Some(data) = ["a(aussasu)", "a(aussasasu)"].into_iter().find_map(|shape| {
+        let shape = glib::VariantType::new(shape).ok()?;
+        Some(glib::Variant::from_bytes_with_type(&bytes, &shape)).filter(|data| data.is_normal_form())
+    }) else {
         return Vec::new();
-    }
+    };
     let mut all: Vec<Emoji> = data
         .iter()
         .filter_map(|entry| {
             let codes: Vec<u32> = entry.child_value(0).get()?;
             let name: String = entry.child_value(1).get()?;
             let keywords: Vec<String> = entry.child_value(3).get()?;
-            let group: u32 = entry.child_value(4).get()?;
+            let group: u32 = entry.child_value(entry.n_children() - 1).get()?;
             let category = CATEGORIES.iter().position(|(_, _, groups)| groups.contains(&group))?;
             // A zero marks where a skin tone would go; without it the emoji is the plain one.
             let text: String =
