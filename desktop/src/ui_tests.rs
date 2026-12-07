@@ -3503,3 +3503,25 @@ fn rename_keeps_agent_edit(cx: &mut TestAppContext) {
         assert!(edited.name.contains("Label baru"), "{}", edited.name);
     });
 }
+
+#[gpui_kit::test]
+fn open_option_shows_dialog(cx: &mut TestAppContext) {
+    use crate::env::Open;
+    for (value, id) in [
+        ("new-task", "dialog"),
+        ("new-project", "dialog"),
+        ("project", "dialog"),
+        ("settings", "settings-appearance"),
+        ("search", "palette-input"),
+        ("icon", "icon-picker"),
+        ("theme", "theme-editor"),
+    ] {
+        let store = ProjectStore::open(":memory:".into()).expect("store memory");
+        store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+        let options = Options { open: Some(Open::parse(value).expect(value)), ..options() };
+        let (handle, workspace) = open_with(cx, store, options, 1400.0, 900.0);
+        step(cx, handle, |window, _| assert!(window.find(id).visible(), "{value} tidak terbuka"));
+        assert!(cx.update(|cx| workspace.read(cx).blocked()), "{value}");
+    }
+    assert_eq!(Open::parse("nope"), None);
+}

@@ -63,6 +63,7 @@ The first build compiles about 500 crates.
 | `OPENBOARD_PROJECT` | Key of the project to open (e.g. `WEB`). |
 | `OPENBOARD_TODAY` | A fixed day (`YYYY-MM-DD`, at 23:59) for due dates and the greeting. |
 | `OPENBOARD_TASK` | Task to open in the panel at start: `OB-7`, `OB-7/notes` (notes focused), or `OB-7/history`. |
+| `OPENBOARD_OPEN` | Dialog or picker to open at start: `new-task`, `new-project`, `project`, `settings`, `search`, `icon`, `theme` (`shot.ps1 -Open`). |
 | `OPENBOARD_RELOAD_LOG` | File that gets one line of Unix ms per frame after a reload from polling. |
 
 ```powershell

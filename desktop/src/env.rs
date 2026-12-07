@@ -37,6 +37,33 @@ impl Appearance {
     }
 }
 
+/// `OPENBOARD_OPEN`: dialog atau picker yang dibuka sekali saat start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Open {
+    NewTask,
+    NewProject,
+    Project,
+    Settings,
+    Search,
+    Icon,
+    Theme,
+}
+
+impl Open {
+    pub fn parse(value: &str) -> Option<Open> {
+        Some(match value.trim() {
+            "new-task" => Open::NewTask,
+            "new-project" => Open::NewProject,
+            "project" => Open::Project,
+            "settings" => Open::Settings,
+            "search" => Open::Search,
+            "icon" => Open::Icon,
+            "theme" => Open::Theme,
+            _ => return None,
+        })
+    }
+}
+
 /// Nilai env yang mengalahkan settings untuk satu sesi dan tidak ikut disimpan.
 /// `Workspace::new` menerimanya utuh supaya test bisa mengatur semuanya.
 #[derive(Clone, Debug, Default)]
@@ -58,6 +85,8 @@ pub struct Options {
     pub reload_log: Option<PathBuf>,
     /// `OPENBOARD_TASK`: `OB-7`, `OB-7/history`, atau `OB-7/notes`; task terpilih sejak start.
     pub task: Option<String>,
+    /// `OPENBOARD_OPEN`.
+    pub open: Option<Open>,
 }
 
 pub struct Config {
@@ -77,6 +106,11 @@ impl Config {
             Some(day) => Some(dates::parse_day(&day).ok_or(format!("OPENBOARD_TODAY bukan YYYY-MM-DD: {day}"))?),
             None => None,
         };
+        // Nilai asing ditolak supaya screenshot tanpa dialog tidak dikira benar.
+        let open = match var("OPENBOARD_OPEN") {
+            Some(name) => Some(Open::parse(&name).ok_or(format!("OPENBOARD_OPEN tidak dikenal: {name}"))?),
+            None => None,
+        };
         let options = Options {
             store: (store != ":memory:").then(|| PathBuf::from(&store)),
             settings_path: Settings::path_for(&store),
@@ -91,6 +125,7 @@ impl Config {
             today,
             reload_log: var("OPENBOARD_RELOAD_LOG").map(PathBuf::from),
             task: var("OPENBOARD_TASK").map(|v| v.trim().to_string()),
+            open,
         };
         Ok(Config {
             store,

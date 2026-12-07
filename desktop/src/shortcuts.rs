@@ -4,8 +4,11 @@
 
 use gpui_kit::*;
 
+use crate::env::Open;
 use crate::panel::CONTEXT;
+use crate::pickers::IconTarget;
 use crate::state::View;
+use crate::theme_editor::ThemeTarget;
 use crate::workspace::Workspace;
 
 actions!(
@@ -129,6 +132,34 @@ pub fn handlers(root: Div, cx: &mut Context<Workspace>) -> Div {
 }
 
 impl Workspace {
+    /// `OPENBOARD_OPEN`. Picker memakai titik tetap di kanan sidebar: saat start posisi
+    /// pointer belum berarti.
+    pub fn open_at_start(&mut self, open: Open, window: &mut Window, cx: &mut Context<Self>) {
+        let anchor = point(px(248.0), px(80.0));
+        let project = self.project().cloned();
+        match open {
+            Open::NewTask => self.new_item(None, window, cx),
+            Open::NewProject => self.open_project_form(None, window, cx),
+            Open::Settings => self.open_settings(window, cx),
+            Open::Search => self.open_palette(window, cx),
+            Open::Project => {
+                if project.is_some() {
+                    self.open_project_form(project, window, cx);
+                }
+            }
+            Open::Icon => {
+                if let Some(p) = project {
+                    self.open_icon_picker(IconTarget::Project(p.id), p.icon, anchor, window, cx);
+                }
+            }
+            Open::Theme => {
+                if let Some(p) = project {
+                    self.open_theme_editor(ThemeTarget::Project(p.id.clone()), p, anchor, window, cx);
+                }
+            }
+        }
+    }
+
     /// Ada dialog atau error di atas window: shortcut dan Escape panel menunggu.
     pub fn blocked(&self) -> bool {
         self.dialog.is_some() || self.picker.is_some() || self.error.is_some()

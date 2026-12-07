@@ -10,6 +10,8 @@ param(
     [string]$Today,
     # Diteruskan ke OPENBOARD_TASK: OB-7, OB-7/notes, atau OB-7/history.
     [string]$Task,
+    # Diteruskan ke OPENBOARD_OPEN: dialog atau picker yang dibuka sejak start.
+    [ValidateSet('', 'new-task', 'new-project', 'project', 'settings', 'search', 'icon', 'theme')][string]$Open = '',
     [string]$Store,
     [string]$Exe
 )
@@ -54,6 +56,7 @@ try {
     if ($Project) { $psi.EnvironmentVariables['OPENBOARD_PROJECT'] = $Project }
     if ($Today) { $psi.EnvironmentVariables['OPENBOARD_TODAY'] = $Today }
     if ($Task) { $psi.EnvironmentVariables['OPENBOARD_TASK'] = $Task }
+    if ($Open) { $psi.EnvironmentVariables['OPENBOARD_OPEN'] = $Open }
     $p = [System.Diagnostics.Process]::Start($psi)
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()

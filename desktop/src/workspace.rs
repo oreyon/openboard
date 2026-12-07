@@ -197,6 +197,10 @@ impl Workspace {
         if let Some(spec) = options.task.as_deref().and_then(crate::panel::TaskSpec::parse) {
             workspace.open_spec(&spec);
         }
+        // Ditunda sampai entity jadi; dibuka sekali, polling tidak membukanya lagi.
+        if let Some(open) = options.open {
+            cx.defer_in(window, move |this, window, cx| this.open_at_start(open, window, cx));
+        }
         // Window ditutup: title dan notes yang belum tersimpan ditulis dulu.
         let weak = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
