@@ -15,6 +15,7 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::component::popover::Popover;
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -385,6 +386,7 @@ pub fn panel(workspace: &Workspace, palette: &Palette, window: &Window, cx: &mut
             .test_support()
     };
     let close = parts::icon_button("panel-close", "close", fg)
+        .tooltip(|window, cx| Tooltip::new("Close (Esc)").build(window, cx))
         .on_click(cx.listener(|this, _, _, cx| this.close_panel(cx)))
         .test_support();
     let tabs = div()

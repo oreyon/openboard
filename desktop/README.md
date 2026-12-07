@@ -3,9 +3,10 @@
 A prototype of the OpenBoard window on [GPUI](https://www.gpui.rs) (through `gpui-kit`), for Windows
 first, on the same Rust core as the macOS and Linux apps. It exists to decide whether a GPUI app is
 worth building: it has the sidebar and every page (Home, Overview, Kanban and List with Filters and
-Display, Modules, Labels, Archived), one-field prompts and delete confirmations, the task panel
-with a Markdown notes editor, and picks up changes from the `openboard` command within a second. No
-task forms, Settings, Ctrl K, date picker, or installer yet.
+Display, Modules, Labels, Archived), the task panel with a Markdown notes editor, every dialog of the
+GTK app (work item and project forms, Settings, Ctrl K, icon picker, theme editor, export and
+import), its keyboard shortcuts, and it picks up changes from the `openboard` command within a
+second. No date picker (a text field, as in GTK), `openboard` command, or installer yet.
 
 ## Layout
 
@@ -24,8 +25,12 @@ task forms, Settings, Ctrl K, date picker, or installer yet.
   `src/markdown.rs` parses a line (the GTK app's rules); `src/buffer.rs` holds text, selection,
   composition, and undo without GPUI.
 - `src/parts.rs` shared chips, rows, and blocks; `src/menu.rs` context menus; `src/dialogs.rs`
-  prompts and confirmations; `src/settings.rs` the GTK app's `settings` file beside the store;
+  the dialog layer, prompts, and confirmations; `src/settings.rs` the GTK app's `settings` file beside the store;
   `src/dates.rs` and `src/state.rs` dates and view state.
+- `src/forms.rs` the new work item form; `src/project_form.rs` the project form;
+  `src/settings_dialog.rs` Settings; `src/palette.rs` Ctrl K; `src/pickers.rs` the icon picker
+  (`src/emoji.rs` its data); `src/theme_editor.rs` and `src/theme_edit.rs` the theme editor;
+  `src/transfer.rs` export, import, and the daily backup; `src/shortcuts.rs` key bindings.
 - `src/theme.rs` colors for light and dark, ported from the GTK app; `src/grain.rs` the theme grain
   (the GTK app's 128 px tile, drawn at 64 px over the window, half strength on the page, cached);
   `src/assets.rs` the icons.
@@ -36,6 +41,25 @@ task forms, Settings, Ctrl K, date picker, or installer yet.
 - `tools/agent-check.mjs` adds a task with the `openboard` command and prints how long the window
   took to show it (`AGENT delay_ms=`).
 - `tools/licenses.mjs` checks every dependency's license for Windows and Linux targets.
+
+## Dialogs and shortcuts
+
+Dialogs are overlays in the window, in three layers: a dialog, a picker above it (so the project form
+can open the icon picker and the theme editor), and the error. Escape closes the top one only, and
+the shortcuts below are off while any of them is open. A form writes the store only on Create or Save.
+
+| Shortcut | Action |
+|---|---|
+| Ctrl K | Search work items, projects, modules, and commands |
+| Ctrl N, Ctrl Shift N | New work item, new project |
+| Ctrl 0, Alt 1 to 9 | Home, a project |
+| Ctrl S | Hide or show the sidebar |
+| Ctrl , | Settings |
+| Ctrl Shift E, Ctrl Shift I | Export everything, import |
+| Ctrl ], Ctrl [ | Move the open work item to the next or previous lane |
+| Ctrl Enter | Move the open work item to Done |
+| Escape | Close the error, picker, dialog, or task panel |
+| Tab, Enter | Focus and open sidebar rows, cards, List rows, and Home cards |
 
 ## Toolchain
 
