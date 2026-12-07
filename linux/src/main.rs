@@ -3,6 +3,11 @@
 //! The window is rebuilt from the store after each change (`App::refresh`): the store is the only
 //! state that matters, and a board is a few hundred widgets. Started with arguments, the same
 //! executable is the `openboard` agent command and never opens a display.
+//!
+//! The same window runs on Windows (`install.ps1`). There the agent command is the core's own
+//! `openboard.exe`: a program without a console window can't print to the shell that started it.
+
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod assets;
 mod dialogs;
@@ -471,10 +476,15 @@ fn build(application: &gtk::Application) {
         .default_height(800)
         .build();
     win.add_css_class("ob-ob");
+    #[cfg(windows)]
+    assets::load_font(&win);
     // A hidden title bar: the sidebar carries the window buttons and drags the window, as on the Mac.
-    let no_title = ui::hbox(0);
-    no_title.set_visible(false);
-    win.set_titlebar(Some(&no_title));
+    // Not on Windows: a window that draws its own frame can't snap there (`GTK_CSD` in `main`).
+    if cfg!(not(windows)) {
+        let no_title = ui::hbox(0);
+        no_title.set_visible(false);
+        win.set_titlebar(Some(&no_title));
+    }
 
     let root = ui::hbox(0);
     let sidebar = ui::vbox(0);
@@ -633,6 +643,13 @@ fn main() -> glib::ExitCode {
         // Safe here: the first thing the process does, before GTK or any thread starts.
         unsafe { std::env::set_var("GSK_RENDERER", "cairo") };
     }
+    // The system's title bar, with its buttons and Snap. GTK's own frame has neither on Windows.
+    #[cfg(windows)]
+    if std::env::var_os("GTK_CSD").is_none() {
+        // Safe here for the same reason.
+        unsafe { std::env::set_var("GTK_CSD", "0") };
+    }
+    #[cfg(not(windows))]
     assets::load_font();
     // Every window, dialogs too, carries the app id, so the desktop file and window rules match.
     glib::set_prgname(Some("io.github.igorsyrbu.OpenBoard"));

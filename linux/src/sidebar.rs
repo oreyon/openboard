@@ -33,11 +33,14 @@ pub fn build(app: &A) {
     // Window buttons and the app name; dragging here moves the window.
     let top = ui::vbox(6);
     let controls = ui::hbox(0);
-    controls.set_height_request(26);
-    let lights = gtk::WindowControls::new(gtk::PackType::Start);
-    lights.add_css_class("ob-lights");
-    lights.set_valign(gtk::Align::Center);
-    controls.append(&lights);
+    // On Windows the title bar has the buttons; a little space is enough.
+    controls.set_height_request(if cfg!(windows) { 4 } else { 26 });
+    if cfg!(not(windows)) {
+        let lights = gtk::WindowControls::new(gtk::PackType::Start);
+        lights.add_css_class("ob-lights");
+        lights.set_valign(gtk::Align::Center);
+        controls.append(&lights);
+    }
     top.append(&controls);
     let brand = ui::hbox(8);
     brand.set_margin_start(8);

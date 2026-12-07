@@ -13,6 +13,10 @@ path = "src/main.rs"
 gtk4 = { version = "0.11.5", features = ["v4_12"] }
 openboard-core = { path = "../core" }
 
+# `add_font_file`, which loads Inter on Windows; elsewhere fontconfig does.
+[target.'cfg(windows)'.dependencies]
+pango = { version = "0.22", features = ["v1_56"] }
+
 [profile.release]
 codegen-units = 1
 opt-level = "s"

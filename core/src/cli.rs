@@ -82,23 +82,53 @@ fn take_store_option(args: &mut Vec<String>) -> Option<String> {
 
 /// The store the app and the command share when no other path is given.
 pub fn default_store() -> String {
-    let home = std::env::var("HOME").map(PathBuf::from).unwrap_or_default();
-    #[cfg(target_os = "macos")]
-    let path = home.join("Library/Application Support/OpenBoard/OpenBoard.sqlite");
-    // Elsewhere the XDG data folder, `~/.local/share` unless `XDG_DATA_HOME` names another.
-    #[cfg(not(target_os = "macos"))]
-    let path = std::env::var("XDG_DATA_HOME")
-        .ok()
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .unwrap_or_else(|| home.join(".local/share"))
-        .join("OpenBoard/OpenBoard.sqlite");
+    let path = data_folder().join("OpenBoard").join("OpenBoard.sqlite");
     // Data kept under the app's previous name comes along the first time.
     let _ = crate::previous::adopt_data(&path);
     path.to_string_lossy().into_owned()
 }
 
+#[cfg(target_os = "macos")]
+fn data_folder() -> PathBuf {
+    home().join("Library/Application Support")
+}
+
+/// `%LOCALAPPDATA%`, where GLib also keeps the app's settings. `HOME` is usually unset on Windows.
+#[cfg(windows)]
+fn data_folder() -> PathBuf {
+    absolute("LOCALAPPDATA").unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join("AppData").join("Local"))
+}
+
+/// The XDG data folder, `~/.local/share` unless `XDG_DATA_HOME` names another.
+#[cfg(not(any(target_os = "macos", windows)))]
+fn data_folder() -> PathBuf {
+    absolute("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share"))
+}
+
+#[cfg(not(windows))]
+fn home() -> PathBuf {
+    std::env::var("HOME").map(PathBuf::from).unwrap_or_default()
+}
+
+/// The folder an environment variable names, when it is a full path.
+#[cfg(not(target_os = "macos"))]
+fn absolute(variable: &str) -> Option<PathBuf> {
+    std::env::var(variable).ok().map(PathBuf::from).filter(|path| path.is_absolute())
+}
+
 fn fail(message: &str) -> i32 {
     eprintln!("openboard: {message}");
     1
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keeps_data_in_local_app_data_on_windows() {
+        let folder = data_folder();
+        assert!(folder.is_absolute(), "never relative to the current folder: {}", folder.display());
+        assert_eq!(folder, PathBuf::from(std::env::var("LOCALAPPDATA").unwrap()));
+    }
 }

@@ -1,6 +1,7 @@
 //! What the app carries inside itself, so a bare binary (a release download, `cargo run`) looks the
 //! same as an installed one: the Inter font (SIL OFL, `fonts/Inter-LICENSE.txt`) and the app icons.
 
+#[cfg(not(windows))]
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::path::PathBuf;
 
@@ -40,23 +41,44 @@ icons!(
 );
 pub const DEFAULT_ICON: &str = "columns-dark";
 
+#[cfg(not(windows))]
 #[link(name = "fontconfig")]
 unsafe extern "C" {
     fn FcConfigAppFontAddFile(config: *mut c_void, file: *const c_char) -> c_int;
 }
 
-/// Makes Inter available to this process only (fontconfig's app fonts); nothing is installed.
-/// Call before GTK starts, so Pango's font map sees it. Fails quietly: the desktop font stands in.
-pub fn load_font() {
+/// Inter as a file, which the font loaders need; none when it couldn't be written.
+fn font_file() -> Option<PathBuf> {
     let path = glib::user_cache_dir().join("OpenBoard/InterVariable.ttf");
     let current = std::fs::metadata(&path).is_ok_and(|m| m.len() == INTER.len() as u64);
     if !current && std::fs::create_dir_all(path.with_file_name("")).and_then(|_| std::fs::write(&path, INTER)).is_err()
     {
-        return;
+        return None;
     }
+    Some(path)
+}
+
+/// Makes Inter available to this process only (fontconfig's app fonts); nothing is installed.
+/// Call before GTK starts, so Pango's font map sees it. Fails quietly: the desktop font stands in.
+#[cfg(not(windows))]
+pub fn load_font() {
+    let Some(path) = font_file() else { return };
     let Ok(file) = CString::new(path.to_string_lossy().as_bytes()) else { return };
     // Safe: a null config means the current one; the string outlives the call.
     unsafe { FcConfigAppFontAddFile(std::ptr::null_mut(), file.as_ptr().cast()) };
+}
+
+/// The same on Windows, where Pango draws with DirectWrite and fontconfig has no say: the font goes
+/// into the font map the window draws with. Call before the window shows text.
+#[cfg(windows)]
+pub fn load_font(window: &impl gtk4::prelude::IsA<gtk4::Widget>) {
+    use gtk4::prelude::WidgetExt;
+    use pango::prelude::FontMapExt;
+
+    let (Some(path), Some(map)) = (font_file(), window.pango_context().font_map()) else { return };
+    if let Err(error) = map.add_font_file(&path) {
+        eprintln!("openboard: {}: {error}", path.display());
+    }
 }
 
 /// The app icon `name` (or the default) as a texture, for the sidebar.
