@@ -94,12 +94,15 @@ fn items(workspace: &Workspace, module: &Module) -> Vec<MenuItem> {
             // Dialog dibuka setelah menu menutup, supaya fokusnya tidak diambil balik oleh menu.
             cx.defer_in(window, move |ws, window, cx| {
                 let current = if describe { module.description.clone() } else { module.name.clone() };
-                let module = module.clone();
+                let id = module.id.clone();
                 ws.prompt(
                     title.trim_end_matches('…'),
                     current,
                     move |ws, text, _, cx| {
-                        let mut edited = module.clone();
+                        // Agent bisa mengubah module selama prompt terbuka: hanya satu field
+                        // yang ditimpa, di atas isi terbaru.
+                        ws.reload();
+                        let Some(mut edited) = ws.modules.iter().find(|m| m.id == id).cloned() else { return };
                         if describe {
                             edited.description = text;
                         } else {

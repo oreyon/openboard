@@ -89,6 +89,8 @@ pub struct Workspace {
     /// Lapis di atas halaman baru tertutup: render berikutnya mengembalikan fokus ke lapis
     /// teratas yang tersisa, atau ke `focus`.
     pub refocus: bool,
+    /// `Workspace::compact` pada render terakhir, untuk halaman yang tidak menerima `Window`.
+    pub compact: bool,
     /// Jarak swipe horizontal di sidebar yang terkumpul (`shortcuts::swipe_sidebar`).
     pub swipe: f32,
     /// Mode gelap dan accent yang terakhir diterapkan ke `Theme` gpui-component.
@@ -115,7 +117,6 @@ pub struct DraggedCard {
     pub title: String,
 }
 
-#[allow(dead_code)]
 impl Workspace {
     pub fn new(
         store: Arc<ProjectStore>,
@@ -170,12 +171,20 @@ impl Workspace {
             focus: cx.focus_handle(),
             error_focus: cx.focus_handle(),
             refocus: false,
+            compact: false,
             swipe: 0.0,
             applied_theme: None,
             grain: Default::default(),
             _appearance_observer: observer,
             _poll: None,
         };
+        // Elemen yang fokus tidak dirender lagi (mis. Enter di kartu project Home): tanpa ini
+        // shortcut mati sampai ada klik.
+        cx.on_focus_lost(window, |this, _, cx| {
+            this.refocus = true;
+            cx.notify();
+        })
+        .detach();
         workspace.sync_theme(window, cx);
         workspace.reload();
         if let Some(key) = &options.project_key
@@ -541,6 +550,7 @@ impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_panel(window, cx);
         self.settle_focus(window, cx);
+        self.compact = Self::compact(window);
         // Frame yang menampilkan hasil reload dari polling: dicatat untuk mengukur jeda agent ke layar.
         // Ditulis langsung di render, bukan `on_next_frame`, supaya test headless ikut menguji.
         if std::mem::take(&mut self.polled)

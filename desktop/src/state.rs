@@ -49,7 +49,6 @@ pub struct Filter {
     pub module: Option<String>,
 }
 
-#[allow(dead_code)]
 impl Filter {
     pub fn module(id: &str) -> Filter {
         Filter { module: Some(id.to_string()), ..Filter::default() }

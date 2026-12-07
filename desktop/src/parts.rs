@@ -8,19 +8,14 @@ use crate::assets;
 use crate::theme::{Palette, Rgb};
 
 /// Token warna sistem yang bisa dipilih untuk label dan project.
-#[allow(dead_code)]
 pub const TOKENS: [&str; 10] = ["indigo", "blue", "teal", "green", "yellow", "orange", "red", "pink", "purple", "gray"];
-#[allow(dead_code)]
 pub const KINDS: [TaskKind; 4] = [TaskKind::Task, TaskKind::Feature, TaskKind::Improvement, TaskKind::Bug];
-#[allow(dead_code)]
 pub const PRIOS: [Priority; 5] =
     [Priority::Urgent, Priority::High, Priority::Medium, Priority::Low, Priority::NoPriority];
 
 /// Merah teks overdue.
-#[allow(dead_code)]
 pub const OVERDUE: Rgb = Rgb(1.0, 69.0 / 255.0, 58.0 / 255.0);
 
-#[allow(dead_code)]
 pub fn kind_title(kind: TaskKind) -> &'static str {
     match kind {
         TaskKind::Task => "Task",
@@ -30,7 +25,13 @@ pub fn kind_title(kind: TaskKind) -> &'static str {
     }
 }
 
-#[allow(dead_code)]
+/// Tab stop dengan cincin accent saat fokus datang dari keyboard (daftar `tab_stop` GTK). Elemen
+/// harus sudah punya id dan border, supaya cincin tidak menggeser layout. `stop` mati selama ada
+/// lapis di atas halaman, jadi Tab tidak masuk ke belakang dialog.
+pub fn focus_stop<E: InteractiveElement>(element: E, stop: bool, accent: Rgb) -> E {
+    element.tab_index(0).tab_stop(stop).focus_visible(move |style| style.border_color(accent.rgba()))
+}
+
 pub fn prio_title(priority: Priority) -> &'static str {
     match priority {
         Priority::Urgent => "Urgent",
@@ -163,7 +164,6 @@ pub fn project_tile(project: &Project, size: f32, fg: Rgba) -> AnyElement {
 }
 
 /// Tombol pill: latar `currentColor` 0.1 (hover 0.16, aktif 0.22), radius 6, padding 3x10.
-#[allow(dead_code)]
 pub fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, fg: Rgb, on: bool) -> Stateful<Div> {
     div()
         .id(id)
@@ -183,7 +183,6 @@ pub fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, fg: Rgb, o
 }
 
 /// Tombol utama: latar accent, teks putih.
-#[allow(dead_code)]
 pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>, accent: Rgb) -> Stateful<Div> {
     let hover = accent.mix(Rgb::gray(0.0), 0.12);
     div()
@@ -204,7 +203,6 @@ pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>, accent:
 }
 
 /// Tombol icon bulat kecil (24 px) tanpa latar; hover `currentColor` 0.1.
-#[allow(dead_code)]
 pub fn icon_button(id: impl Into<ElementId>, name: &str, fg: Rgb) -> Stateful<Div> {
     div()
         .id(id)

@@ -4,8 +4,7 @@
 
 mod assets;
 mod board;
-// Model teks editor notes; sebagian API (mouse, clipboard) baru dipakai di F3.6.
-#[allow(dead_code)]
+// Model teks editor notes.
 mod buffer;
 mod dates;
 mod dialogs;
@@ -13,8 +12,7 @@ mod emoji;
 mod env;
 mod forms;
 mod grain;
-// Parser Markdown editor notes; sebagian API baru dipakai di F3.6.
-#[allow(dead_code)]
+// Parser Markdown editor notes.
 mod markdown;
 mod menu;
 mod notes;
@@ -38,7 +36,6 @@ mod ui_tests;
 mod workspace;
 
 /// Path SVG icon project yang sama dengan app GTK, dipakai langsung (tidak disalin).
-#[allow(dead_code)]
 #[path = "../../linux/src/icons.rs"]
 mod phosphor;
 

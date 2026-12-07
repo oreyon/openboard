@@ -247,7 +247,7 @@ impl Focusable for NotesEditor {
 
 impl NotesEditor {
     pub fn new(text: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let focus = cx.focus_handle();
+        let focus = cx.focus_handle().tab_index(0).tab_stop(true);
         let on_focus = cx.on_focus(&focus, window, |this, window, cx| {
             this.sync_blink(window, cx);
             cx.notify();

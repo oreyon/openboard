@@ -90,7 +90,6 @@ impl Dialog {
 impl Workspace {
     /// Prompt satu field: teks awal terpilih dan field langsung fokus. Enter atau OK menyimpan
     /// teks yang sudah di-trim; kosong menutup tanpa menyimpan, Enter saat komposisi IME diabaikan.
-    #[allow(dead_code)]
     pub fn prompt(
         &mut self,
         title: impl Into<SharedString>,

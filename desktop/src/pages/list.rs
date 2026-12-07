@@ -1,6 +1,7 @@
 //! Work items sebagai List: per lane satu header (icon status, nama, jumlah) lalu baris task.
 //! Semua lane tampil, termasuk Backlog. Port dari `list` dan `line` di `linux/src/pages.rs`.
 
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use openboard_core::TaskItem;
 
@@ -31,6 +32,7 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
             .child({
                 let lid = lane.id.clone();
                 parts::icon_button(format!("list-add-{}", lane.id), "plus", fg)
+                    .tooltip(|window, cx| Tooltip::new("New work item here").build(window, cx))
                     .on_click(cx.listener(move |this, _, window, cx| this.new_item(Some(lid.clone()), window, cx)))
                     .test_support()
             });
@@ -61,22 +63,24 @@ pub fn task_line(
         .flex()
         .items_center()
         .gap_2()
-        .px(px(4.0))
-        .py(px(8.0))
-        .border_b_1()
-        .border_color(palette.border)
+        .px(px(3.0))
+        .py(px(7.0))
+        .border_1()
+        .border_color(fg.alpha(0.0))
+        .relative()
+        .child(div().absolute().left_0().right_0().bottom_0().h(px(1.0)).bg(palette.border))
         .cursor_pointer()
         .hover(move |style| style.bg(fg.alpha(0.06)))
         .child(parts::kind_icon(task.kind, 16.0, palette.dark));
     if selected {
         row = row.bg(fg.alpha(0.06));
     }
-    if workspace.settings.show[0] {
-        row = row
-            .child(div().flex_none().text_size(px(11.0)).text_color(fg.alpha(0.55)).child(board::task_id(key, task)));
-    }
+    // Id selalu tampil di List dan Home; setting "ID" hanya untuk card, sama dengan GTK.
+    let id = div().flex_none().text_size(px(11.0)).text_color(fg.alpha(0.55)).child(board::task_id(key, task));
     let opened = task.clone();
-    row.child(title)
+    parts::focus_stop(row, !workspace.blocked(), palette.accent)
+        .child(id)
+        .child(title)
         .child(div().flex().flex_none().gap_1().children(board::chips(workspace, palette, task, false)))
         .on_click(cx.listener(move |this, _, _, cx| this.open_task(&opened, cx)))
 }

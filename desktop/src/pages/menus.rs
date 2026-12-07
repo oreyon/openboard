@@ -32,7 +32,6 @@ fn slug(title: &str) -> String {
     title.to_lowercase().replace(' ', "-")
 }
 
-/// Tombol icon pembuka popover; icon berwarna accent saat `on`.
 /// Popover memindahkan fokus ke handle miliknya, yang tidak dirender lagi setelah popover
 /// menutup. Tanpa ini Escape berikutnya tidak sampai ke root, jadi panel tidak bisa ditutup.
 fn refocus(workspace: &Workspace) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
@@ -44,8 +43,9 @@ fn refocus(workspace: &Workspace) -> impl Fn(&bool, &mut Window, &mut App) + 'st
     }
 }
 
-fn trigger(id: &'static str, icon: &str, color: Rgba) -> Button {
-    Button::new(id).icon(Icon::empty().path(assets::ui_path(icon)).text_color(color)).ghost().small()
+/// Tombol icon pembuka popover; icon berwarna accent saat `on`.
+fn trigger(id: &'static str, icon: &str, color: Rgba, tip: &'static str) -> Button {
+    Button::new(id).icon(Icon::empty().path(assets::ui_path(icon)).text_color(color)).ghost().small().tooltip(tip)
 }
 
 /// Kotak isi popover: lebar tetap, scroll vertikal bila tinggi (label banyak).
@@ -115,7 +115,7 @@ pub fn filter_menu(workspace: &Workspace, palette: &Palette, cx: &mut Context<Wo
     Popover::new("filter-menu")
         .anchor(Anchor::TopRight)
         .on_open_change(refocus(workspace))
-        .trigger(trigger("filter-button", "filter", color))
+        .trigger(trigger("filter-button", "filter", color, "Filters"))
         .content(move |_, _, _| {
             let ws = &weak;
             let mut list = body("filter-list").child(section("Type", fg));
@@ -198,7 +198,7 @@ pub fn display_menu(workspace: &Workspace, palette: &Palette, cx: &mut Context<W
     Popover::new("display-menu")
         .anchor(Anchor::TopRight)
         .on_open_change(refocus(workspace))
-        .trigger(trigger("display-button", "sliders", fg.alpha(0.75)))
+        .trigger(trigger("display-button", "sliders", fg.alpha(0.75), "Display options"))
         .content(move |_, _, _| {
             let ws = &weak;
             let s: &Settings = &settings;

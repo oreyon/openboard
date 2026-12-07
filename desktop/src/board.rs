@@ -3,6 +3,7 @@
 //! klik kanan task (`task_items`), dan menu lane (`lane_items`).
 
 use gpui_kit::component::input::{Escape, Input};
+use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use openboard_core::{Lane, PinKind, TaskItem, TaskStatus};
 
@@ -57,7 +58,12 @@ pub fn chips(workspace: &Workspace, palette: &Palette, task: &TaskItem, glass: b
         // Chip glass selalu terang, jadi bar memakai tinta gelapnya, bukan warna teks halaman.
         && let Some(bars) = parts::priority_bars(task.priority, palette, if glass { Rgb::gray(0.114) } else { palette.page_fg })
     {
-        chips.push(chip(None).child(bars).into_any_element());
+        let title = parts::prio_title(task.priority);
+        let priority = chip(None)
+            .id(SharedString::from(format!("prio-{}", task.id)))
+            .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
+            .child(bars);
+        chips.push(priority.test_support().into_any_element());
     }
     if task.project_id == workspace.pid {
         if show[3] {
@@ -127,11 +133,14 @@ pub fn task_items(workspace: &Workspace, task: &TaskItem) -> Vec<MenuItem> {
 /// digeser, atau dihapus.
 pub fn lane_items(workspace: &Workspace, lane: &Lane) -> Vec<MenuItem> {
     let mut items = Vec::new();
-    let (id, name) = (lane.id.clone(), lane.name.clone());
+    let id = lane.id.clone();
     items.push(MenuItem::new("Rename…", move |_: &mut Workspace, window, cx| {
-        let (id, name) = (id.clone(), name.clone());
+        let id = id.clone();
         cx.defer_in(window, move |ws, window, cx| {
             let id = id.clone();
+            // Nama terbaru, bukan salinan saat menu dibuat.
+            ws.reload();
+            let Some(name) = ws.lanes.iter().find(|l| l.id == id).map(|l| l.name.clone()) else { return };
             ws.prompt(
                 "Rename lane",
                 name,
@@ -214,6 +223,7 @@ fn lane_column(
     let fg = palette.page_fg;
     let add_lane = lane.id.clone();
     let add = parts::icon_button(SharedString::from(format!("lane-add-{}", lane.id)), "plus", fg)
+        .tooltip(|window, cx| Tooltip::new("New work item here").build(window, cx))
         .on_click(cx.listener(move |this, _, window, cx| this.open_new_task(add_lane.clone(), true, window, cx)))
         .test_support();
     let header = div()
@@ -228,8 +238,9 @@ fn lane_column(
         .child(parts::badge(tasks.len(), fg))
         .child(div().flex_1())
         .child(add)
-        .child(menu::dots(
+        .child(menu::dots_tip(
             SharedString::from(format!("lane-menu-{}", lane.id)),
+            "Lane",
             cx.weak_entity(),
             lane_items(workspace, lane),
         ));
@@ -387,12 +398,15 @@ fn card(
     } else {
         body.border_1().border_color(border)
     };
-    let body = body
+    let body = parts::focus_stop(body, !workspace.blocked(), palette.accent)
         .cursor_grab()
-        .on_click(cx.listener(move |this, _, window, cx| {
+        .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
             this.select(Some(task_id_.clone()), cx);
-            // Fokus ke root supaya Escape sampai walau tidak ada field yang fokus.
-            window.focus(&this.focus, cx);
+            // Fokus ke root supaya Escape sampai walau tidak ada field yang fokus. Dari keyboard
+            // fokus tetap di card, supaya Tab tidak mulai dari awal.
+            if !matches!(event, ClickEvent::Keyboard(_)) {
+                window.focus(&this.focus, cx);
+            }
         }))
         .on_drag(DraggedCard { id: task.id.clone(), title: task.title.clone() }, {
             let (background, border, foreground) = (palette.card.rgba(), palette.border, palette.page_fg.rgba());

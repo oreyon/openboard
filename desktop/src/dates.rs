@@ -15,7 +15,6 @@ pub fn parse_day(day: &str) -> Option<Date> {
 }
 
 /// "Today", "Tomorrow", atau "Nov 27".
-#[allow(dead_code)]
 pub fn due_text(day: &str, today: Date) -> String {
     if day == day_from(today, 0) {
         return "Today".into();
@@ -37,7 +36,6 @@ pub fn long_date(today: Date) -> String {
 }
 
 /// Waktu Unix ms di zona lokal: "Nov 18, 2026 at 14:05".
-#[allow(dead_code)]
 pub fn stamp(ms: i64) -> String {
     Timestamp::from_millisecond(ms)
         .map(|t| t.to_zoned_datetime(TimeZone::system()).strftime("%b %-d, %Y at %H:%M").to_string())

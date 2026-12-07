@@ -76,21 +76,22 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
     }
 }
 
-/// Toolbar Work items: jumlah item, chip module aktif (silang kembali ke semua item), lalu
-/// tombol Kanban, List, dan Add work item.
+/// Toolbar Work items (`items_bar` di GTK): icon, judul, jumlah; lalu chip module aktif (silang
+/// kembali ke semua item), Kanban, List, Filters, Display, dan Add work item. Saat compact, Kanban
+/// dan List tinggal icon.
 fn items_toolbar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
     let fg = palette.page_fg;
     let hidden = |lane: &&Lane| !workspace.list && !workspace.settings.backlog && lane.status == TaskStatus::Backlog;
     let count: usize = workspace.lanes.iter().filter(|l| !hidden(l)).map(|lane| workspace.shown(lane).len()).sum();
-    let mut bar = head_row(palette).py(px(8.0)).child(parts::badge(count, fg)).child(div().flex_1());
+    let mut trailing = div().flex().flex_none().items_center().gap(px(10.0));
     let module = workspace.modules.iter().find(|m| Some(&m.id) == workspace.filter.module.as_ref());
     if let Some(module) = module {
         let chip = parts::pill("module-filter", module.name.clone(), fg, true)
             .child(parts::icon("close", 12.0, fg.alpha(0.75)))
+            .tooltip(|window, cx| Tooltip::new("Show every work item").build(window, cx))
             .on_click(cx.listener(|this, _, _, cx| this.show_items(Filter::default(), cx)));
-        bar = bar.child(chip);
+        trailing = trailing.child(chip);
     }
-    bar = bar.child(menus::filter_menu(workspace, palette, cx)).child(menus::display_menu(workspace, palette, cx));
     for (list, icon, title, id) in [(false, "kanban", "Kanban", "mode-kanban"), (true, "list", "List", "mode-list")] {
         let pill = div()
             .id(id)
@@ -107,14 +108,22 @@ fn items_toolbar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Work
             .bg(fg.alpha(if workspace.list == list { 0.22 } else { 0.1 }))
             .hover(move |style| style.bg(fg.alpha(0.16)))
             .child(parts::icon(icon, 14.0, fg.rgba()))
-            .child(title)
+            .children(
+                (!workspace.compact)
+                    .then(|| div().id(SharedString::from(format!("{id}-text"))).child(title).test_support()),
+            )
+            .tooltip(move |window, cx| Tooltip::new(title).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.set_list(list, cx)));
-        bar = bar.child(pill.test_support());
+        trailing = trailing.child(pill.test_support());
     }
     let add = parts::primary("add-item", "Add work item", palette.accent)
         .on_click(cx.listener(|this, _, window, cx| this.new_item(None, window, cx)))
         .test_support();
-    bar.child(add).into_any_element()
+    let trailing = trailing
+        .child(menus::filter_menu(workspace, palette, cx))
+        .child(menus::display_menu(workspace, palette, cx))
+        .child(add);
+    count_bar(palette, "layers", "Work items", count, trailing)
 }
 
 /// Toolbar halaman daftar (`bar` di GTK): icon, judul tebal, jumlah, lalu tombol di kanan.

@@ -35,19 +35,23 @@ fn row(
     trailing: Option<String>,
     fg: Rgb,
     selected: bool,
+    ring: (bool, Rgb),
 ) -> Stateful<Div> {
     let row = div()
         .id(id)
         .flex()
         .items_center()
         .gap(px(10.0))
-        .px(px(10.0))
-        .py(px(6.0))
+        .px(px(9.0))
+        .py(px(5.0))
         .rounded(px(8.0))
+        .border_1()
+        .border_color(fg.alpha(0.0))
         .cursor_pointer()
         .child(leading)
         .child(div().flex_1().min_w(px(0.0)).truncate().child(text))
         .children(trailing.map(|t| div().flex_none().text_size(px(11.0)).text_color(fg.alpha(0.6)).child(t)));
+    let row = parts::focus_stop(row, ring.0, ring.1);
     if selected { row.bg(fg.alpha(0.16)) } else { row.hover(move |style| style.bg(fg.alpha(0.08))) }
 }
 
@@ -65,6 +69,7 @@ fn section(title: &'static str, fg: Rgb) -> Div {
 pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> Div {
     let fg = palette.sidebar_fg;
     let weak = cx.weak_entity();
+    let ring = (!workspace.blocked(), palette.accent);
     let mut list = div().id("sidebar-lists").flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col().gap(px(1.0));
 
     // Baris module atau label di bawah terpilih bila filter persis baris itu; tab jadi tidak terpilih.
@@ -82,6 +87,7 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
             None,
             fg,
             selected,
+            ring,
         )
         .on_click(cx.listener(move |this, _, _, cx| this.go(view, cx)));
         list = list.child(if view == View::Home { tab.mb(px(10.0)) } else { tab }.test_support());
@@ -106,18 +112,30 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
                     Some(format!("{key}-{}", task.number)),
                     fg,
                     selected,
+                    ring,
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                     this.view = View::Items;
                     this.select(Some(task_id.clone()), cx);
-                    window.focus(&this.focus, cx);
+                    // Dari keyboard fokus tetap di baris, supaya Tab tidak mulai dari awal.
+                    if !matches!(event, ClickEvent::Keyboard(_)) {
+                        window.focus(&this.focus, cx);
+                    }
                 }))
             }
             PinKind::Module => {
                 let Some(module) = workspace.modules.iter().find(|m| m.id == pin.item_id) else { continue };
                 let module_id = module.id.clone();
-                row(id, parts::icon("cube", 16.0, fg.rgba()).into_any_element(), module.name.clone(), None, fg, false)
-                    .on_click(cx.listener(move |this, _, _, cx| this.show_items(Filter::module(&module_id), cx)))
+                row(
+                    id,
+                    parts::icon("cube", 16.0, fg.rgba()).into_any_element(),
+                    module.name.clone(),
+                    None,
+                    fg,
+                    false,
+                    ring,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.show_items(Filter::module(&module_id), cx)))
             }
             // Cycle sudah dibuang dari app; core masih menyimpannya.
             PinKind::Cycle => continue,
@@ -149,6 +167,7 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
             None,
             fg,
             selected,
+            ring,
         )
         .on_click(cx.listener(move |this, _, _, cx| this.show_items(Filter::module(&module_id), cx)));
         let pinned = workspace.pins.iter().any(|p| p.kind == PinKind::Module && p.item_id == module.id);
@@ -179,6 +198,7 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
             None,
             fg,
             selected,
+            ring,
         )
         .on_click(cx.listener(move |this, _, _, cx| this.show_items(Filter::label(&label_id), cx)));
         list = list.child(label_row.test_support());
@@ -225,6 +245,7 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
                 Some("Ctrl N".to_string()),
                 fg,
                 false,
+                ring,
             )
             .mt(px(10.0))
             .on_click(cx.listener(|this, _, window, cx| this.new_item(None, window, cx)))
@@ -238,6 +259,7 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
                 Some("Ctrl K".to_string()),
                 fg,
                 false,
+                ring,
             )
             .on_click(cx.listener(|this, _, window, cx| this.open_palette(window, cx)))
             .test_support(),

@@ -4,8 +4,8 @@
 use gpui_kit::Focusable as _;
 use gpui_kit::test::{TestInput, TestWindowExt};
 use gpui_kit::{
-    AnyWindowHandle, AppContext, Bounds, ElementId, ElementInputHandler, Entity, Point, ScrollDelta, TestAppContext,
-    Window, WindowBounds, WindowOptions, point, px, size,
+    AnyWindowHandle, AppContext, Bounds, ElementId, ElementInputHandler, Entity, FocusHandle, Point, ScrollDelta,
+    TestAppContext, Window, WindowBounds, WindowOptions, point, px, size,
 };
 use openboard_core::{ImportMode, ProjectStore, TaskItem, TaskStatus};
 
@@ -497,7 +497,6 @@ impl gpui_kit::Render for MenuProbe {
         let items = || {
             vec![
                 crate::menu::MenuItem::new("Rename", |w: &mut Workspace, _, _| w.error = Some("renamed".into())),
-                crate::menu::MenuItem::Separator,
                 crate::menu::MenuItem::danger("Delete", |w: &mut Workspace, _, _| w.error = Some("deleted".into())),
             ]
         };
@@ -3322,4 +3321,185 @@ fn palette_escape_closes(cx: &mut TestAppContext) {
     step(cx, handle, |window, cx| window.press("ctrl-k", cx));
     assert!(palette_state(&workspace, cx).is_some());
     assert_eq!(cx.update(|cx| workspace.read(cx).pid.clone()), pid);
+}
+
+// ---- Fokus keyboard dan paritas (F4.11) ----
+
+/// Focus handle implisit milik `id`. `focused()` test support hanya mengenal handle eksplisit,
+/// jadi handle diambil dengan mouse down di elemen (gpui memfokuskannya), lalu dilepas di luar
+/// supaya tidak jadi klik.
+fn handle_of(cx: &mut TestAppContext, handle: AnyWindowHandle, id: &ElementId) -> FocusHandle {
+    use gpui_kit::{InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point};
+    let modifiers = Modifiers::default();
+    step(cx, handle, |window, cx| {
+        let position = window.find(id.clone()).bounds().center();
+        assert!(position.y < window.viewport_size().height, "{id:?} di luar layar: perbesar window test");
+        window.dispatch_event(
+            MouseDownEvent { button: MouseButton::Left, position, modifiers, click_count: 1, first_mouse: false }
+                .to_platform_input(),
+            cx,
+        );
+        let focused = window.focused(cx).expect("mouse down memfokuskan elemen");
+        let outside = point(px(-10.0), px(-10.0));
+        window.dispatch_event(
+            MouseUpEvent { button: MouseButton::Left, position: outside, modifiers, click_count: 1 }
+                .to_platform_input(),
+            cx,
+        );
+        focused
+    })
+}
+
+/// Tekan `key` sampai `target` fokus; false bila tidak pernah.
+fn tab_to(cx: &mut TestAppContext, handle: AnyWindowHandle, target: &FocusHandle, key: &str) -> bool {
+    // 80 cukup untuk semua stop sidebar plus beberapa card; tiap putaran merender ulang window.
+    (0..80).any(|_| {
+        step(cx, handle, |window, cx| {
+            window.press(key, cx);
+            target.is_focused(window)
+        })
+    })
+}
+
+/// Elemen `id` bisa dicapai dengan `key` dari tempat lain.
+fn reaches(cx: &mut TestAppContext, handle: AnyWindowHandle, id: ElementId, key: &str) -> bool {
+    let target = handle_of(cx, handle, &id);
+    step(cx, handle, |window, cx| window.press(key, cx));
+    tab_to(cx, handle, &target, key)
+}
+
+fn first_task(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> String {
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.lanes.iter().find_map(|lane| ws.shown(lane).first().map(|t| t.id.clone())).expect("ada task")
+    })
+}
+
+#[gpui_kit::test]
+fn tab_reaches_rows_and_cards(cx: &mut TestAppContext) {
+    let (handle, workspace) = open_sized(cx, 1400.0, 3000.0);
+    let task = first_task(&workspace, cx);
+    let project = cx.update(|cx| workspace.read(cx).projects[0].id.clone());
+    assert!(reaches(cx, handle, "nav-home".into(), "tab"), "baris sidebar");
+    assert!(reaches(cx, handle, name("card", &task), "tab"), "card");
+    assert!(reaches(cx, handle, "nav-home".into(), "shift-tab"), "Shift-Tab kembali");
+
+    step(cx, handle, |window, cx| window.click("mode-list", cx));
+    assert!(reaches(cx, handle, name("row", &task), "tab"), "baris List");
+    step(cx, handle, |window, cx| window.click("nav-home", cx));
+    assert!(reaches(cx, handle, name("home-project", &project), "tab"), "kartu project Home");
+
+    // Selama ada dialog, Tab tidak masuk ke halaman di belakangnya.
+    let nav = handle_of(cx, handle, &"nav-home".into());
+    step(cx, handle, |window, cx| window.press("ctrl-k", cx));
+    cx.update(|cx| assert!(workspace.read(cx).dialog.is_some()));
+    for _ in 0..10 {
+        let reached = step(cx, handle, |window, cx| {
+            window.press("tab", cx);
+            nav.is_focused(window)
+        });
+        assert!(!reached, "Tab menembus dialog");
+    }
+}
+
+#[gpui_kit::test]
+fn enter_activates_focused_row(cx: &mut TestAppContext) {
+    use crate::state::View;
+    let (handle, workspace) = open_sized(cx, 1400.0, 3000.0);
+    let task = first_task(&workspace, cx);
+
+    // Enter di card membuka panel; fokus tetap di card.
+    let card = handle_of(cx, handle, &name("card", &task));
+    assert!(tab_to(cx, handle, &card, "tab"));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).selected.as_deref(), Some(task.as_str())));
+    step(cx, handle, |window, _| assert!(card.is_focused(window), "fokus tetap di card"));
+    step(cx, handle, |window, cx| window.press("escape", cx));
+
+    let modules = handle_of(cx, handle, &"nav-modules".into());
+    assert!(tab_to(cx, handle, &modules, "shift-tab"));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).view, View::Modules));
+
+    // Enter di kartu project Home: kartunya hilang dari layar, shortcut tetap hidup.
+    step(cx, handle, |window, cx| window.click("nav-home", cx));
+    let project = cx.update(|cx| workspace.read(cx).projects[1].id.clone());
+    let target = handle_of(cx, handle, &name("home-project", &project));
+    assert!(tab_to(cx, handle, &target, "tab"));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    cx.update(|cx| assert_eq!(workspace.read(cx).pid, project));
+    step(cx, handle, |_, _| {});
+    step(cx, handle, |window, cx| window.press("ctrl-k", cx));
+    cx.update(|cx| assert!(workspace.read(cx).dialog.is_some(), "shortcut mati setelah fokus hilang"));
+}
+
+#[gpui_kit::test]
+fn toolbar_matches_gtk(cx: &mut TestAppContext) {
+    let (handle, _) = open(cx);
+    step(cx, handle, |window, _| {
+        let lefts: Vec<_> = ["mode-kanban", "mode-list", "filter-button", "display-button", "add-item"]
+            .map(|id| window.find(id).bounds().left())
+            .into();
+        assert!(lefts.windows(2).all(|pair| pair[0] < pair[1]), "urutan toolbar: {lefts:?}");
+        assert!(window.find("mode-kanban-text").visible() && window.find("mode-list-text").visible());
+    });
+
+    let (narrow, _) = open_sized(cx, 1000.0, 800.0);
+    step(cx, narrow, |window, _| {
+        assert!(window.find("mode-kanban").visible() && window.find("mode-list").visible());
+        assert!(window.try_find("mode-kanban-text").is_none());
+        assert!(window.try_find("mode-list-text").is_none());
+    });
+}
+
+#[gpui_kit::test]
+fn home_fits_narrow_window(cx: &mut TestAppContext) {
+    let (handle, workspace) = open_sized(cx, 800.0, 3000.0);
+    step(cx, handle, |window, cx| window.click("nav-home", cx));
+    let projects: Vec<String> = cx.update(|cx| workspace.read(cx).projects.iter().map(|p| p.id.clone()).collect());
+    step(cx, handle, |window, _| {
+        for id in &projects {
+            let card = window.find(name("home-project", id)).bounds();
+            assert!(card.right() <= px(800.0), "kartu project terpotong: {card:?}");
+        }
+    });
+
+    let (wide, _) = open_sized(cx, 1600.0, 3000.0);
+    step(cx, wide, |window, cx| window.click("nav-home", cx));
+    step(cx, wide, |window, _| {
+        let (overdue, week) = (window.find("home-overdue").bounds(), window.find("home-week").bounds());
+        assert_eq!(overdue.top(), week.top(), "berdampingan");
+        assert_ne!(overdue.size.height, week.size.height, "tinggi mengikuti isi masing-masing");
+    });
+}
+
+#[gpui_kit::test]
+fn rename_keeps_agent_edit(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, cx| window.click("nav-modules", cx));
+    let (store, module) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        (ws.store.clone(), ws.modules[0].clone())
+    });
+    pick(cx, handle, name("module-menu", &module.id), 3);
+    // "Agent" mengubah description selama prompt rename terbuka.
+    store.update_module(openboard_core::Module { description: "dari agent".into(), ..module.clone() }).unwrap();
+    type_in_prompt(cx, handle, "Nama baru");
+    cx.update(|cx| {
+        let edited = workspace.read(cx).modules.iter().find(|m| m.id == module.id).cloned().unwrap();
+        assert_eq!(edited.description, "dari agent");
+        assert!(edited.name.contains("Nama baru"), "{}", edited.name);
+    });
+
+    step(cx, handle, |window, cx| window.click("nav-labels", cx));
+    let label = cx.update(|cx| workspace.read(cx).labels[0].clone());
+    let color = if label.color == "red" { "blue" } else { "red" };
+    pick(cx, handle, name("label-menu", &label.id), 1);
+    store.update_label(openboard_core::TaskLabel { color: color.into(), ..label.clone() }).unwrap();
+    type_in_prompt(cx, handle, "Label baru");
+    cx.update(|cx| {
+        let edited = workspace.read(cx).labels.iter().find(|l| l.id == label.id).cloned().unwrap();
+        assert_eq!(edited.color, color);
+        assert!(edited.name.contains("Label baru"), "{}", edited.name);
+    });
 }

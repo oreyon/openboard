@@ -70,13 +70,15 @@ fn items(label: &TaskLabel) -> Vec<MenuItem> {
         let label = current.clone();
         // Dialog dibuka setelah menu menutup, supaya fokusnya tidak diambil balik oleh menu.
         cx.defer_in(window, move |ws, window, cx| {
-            let label = label.clone();
-            let name = label.name.clone();
+            let (id, name) = (label.id.clone(), label.name.clone());
             ws.prompt(
                 "Rename label",
                 name,
                 move |ws, name, _, cx| {
-                    ws.act(ws.store.update_label(TaskLabel { name, ..label.clone() }), cx);
+                    // Warna bisa diubah agent selama prompt terbuka: ambil label terbaru.
+                    ws.reload();
+                    let Some(label) = ws.labels.iter().find(|l| l.id == id).cloned() else { return };
+                    ws.act(ws.store.update_label(TaskLabel { name, ..label }), cx);
                 },
                 window,
                 cx,

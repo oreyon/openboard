@@ -1,6 +1,6 @@
 //! Lapis picker: popover yang menempel di satu titik window, di atas dialog dan di bawah error.
 //! Sekarang icon picker project (Emoji atau Icon, plus trash), seperti `icon_picker` di
-//! `linux/src/pickers.rs`; editor tema menyusul di lapis yang sama.
+//! `linux/src/pickers.rs`; editor tema memakai lapis yang sama.
 
 use std::rc::Rc;
 
