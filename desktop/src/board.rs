@@ -25,7 +25,8 @@ pub fn board(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspac
         })
         .collect();
     // Lane jadi child langsung board supaya lebar konten masuk hitungan scroll horizontal.
-    div().id("board").size_full().overflow_x_scroll().flex().gap(px(14.0)).p(px(14.0)).children(lanes).test_support()
+    let board = div().id("board").size_full().overflow_x_scroll().flex().gap(px(14.0)).p(px(14.0)).children(lanes);
+    parts::reveal_in(board, workspace.scroll("board")).test_support()
 }
 
 /// `WEB-12`.
@@ -250,9 +251,13 @@ fn lane_column(
     let ids: Vec<String> = tasks.iter().map(|t| t.id.clone()).collect();
     let store = workspace.card_bounds.clone();
     let lane_key = lane.id.clone();
+    let scroll = workspace.scroll(format!("lane-list-{}", lane.id));
+    let measured = scroll.clone();
     let list = div()
-        .on_children_prepainted(move |bounds, _, _| {
-            store.borrow_mut().insert(lane_key.clone(), ids.iter().cloned().zip(bounds).collect());
+        .on_children_prepainted(move |_, _, _| {
+            // Container ber-`track_scroll` menyerahkan vec kosong; bounds child ada di handle.
+            let cards = ids.iter().enumerate().filter_map(|(i, id)| Some((id.clone(), measured.bounds_for_item(i)?)));
+            store.borrow_mut().insert(lane_key.clone(), cards.collect());
         })
         .id(SharedString::from(format!("lane-list-{}", lane.id)))
         .flex_1()
@@ -262,6 +267,7 @@ fn lane_column(
         .flex_col()
         .gap_2()
         .children(cards);
+    let list = parts::reveal_in(list, scroll);
     let at_top = workspace.new_task.as_ref().is_some_and(|n| n.lane_id == lane.id && n.at_top);
     let lane_id = lane.id.clone();
     let drop_target = fg.alpha(0.06);

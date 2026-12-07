@@ -74,7 +74,7 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
             .child(div().flex().child(parts::progress(done, tasks.len(), fg, palette.accent)));
         body = body.child(menu::context(card.test_support(), cx.weak_entity(), items(workspace, module)));
     }
-    list_body("page-modules", body)
+    list_body(workspace, "page-modules", body)
 }
 
 /// Menu module: Show work items, Pin/Unpin, Rename, Description, Delete.

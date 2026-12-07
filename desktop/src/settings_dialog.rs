@@ -180,7 +180,9 @@ pub fn settings_dialog(
                 .child("A JSON backup is written to Backups beside it once a day."),
         );
     if !archived.is_empty() {
-        body = body.child(div().font_weight(FontWeight::SEMIBOLD).mt_2().child("Archived projects")).child(list);
+        body = body
+            .child(div().font_weight(FontWeight::SEMIBOLD).mt_2().child("Archived projects"))
+            .child(parts::reveal_in(list, workspace.scroll("settings-archived")));
     }
     body
 }

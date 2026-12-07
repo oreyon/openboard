@@ -46,6 +46,7 @@ fn open_with(
     height: f32,
 ) -> (AnyWindowHandle, Entity<Workspace>) {
     cx.update(gpui_kit::init);
+    cx.update(crate::parts::init);
     cx.update(crate::dialogs::init);
     cx.update(crate::panel::init);
     cx.update(crate::pickers::init);
@@ -3579,4 +3580,52 @@ fn tab_reaches_buttons(cx: &mut TestAppContext) {
     }
     step(cx, handle, |window, cx| window.press("enter", cx));
     cx.update(|cx| assert!(workspace.read(cx).dialog.is_none(), "Enter di Close"));
+}
+
+#[gpui_kit::test]
+fn tab_scrolls_to_offscreen_card(cx: &mut TestAppContext) {
+    // Window sempit dan pendek: card terakhir lane paling kanan ada di luar board dua arah.
+    let (handle, workspace) = open_sized(cx, 900.0, 500.0);
+    let lane = cx.update(|cx| workspace.read(cx).lanes.last().expect("ada lane").id.clone());
+    step(cx, handle, |_, cx| {
+        workspace.update(cx, |w, cx| {
+            for n in 0..8 {
+                let result = w.store.create_task(lane.clone(), format!("Tambahan {n}"), false);
+                assert!(w.act(result, cx).is_some());
+            }
+        })
+    });
+    let (card, board, list) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        let last = ws.lanes.last().and_then(|lane| ws.shown(lane).last().map(|t| t.id.clone())).expect("ada task");
+        (name("card", &last), ws.scroll("board"), ws.scroll(format!("lane-list-{lane}")))
+    });
+    let inside = |cx: &mut TestAppContext| {
+        step(cx, handle, |window, _| {
+            let bounds = window.find(card.clone()).bounds();
+            let x = bounds.left() >= board.bounds().left() && bounds.right() <= board.bounds().right();
+            let y = bounds.top() >= list.bounds().top() && bounds.bottom() <= list.bounds().bottom();
+            (x, y)
+        })
+    };
+    assert_eq!(inside(cx), (false, false), "card harus mulai di luar layar");
+
+    // `handle_of` butuh card di layar: gulir dulu, lalu kembalikan ke awal.
+    let scroll_to = |cx: &mut TestAppContext, end: f32| {
+        step(cx, handle, |window, _| {
+            board.set_offset(point(-board.max_offset().x * end, px(0.0)));
+            list.set_offset(point(px(0.0), -list.max_offset().y * end));
+            window.refresh();
+        })
+    };
+    scroll_to(cx, 1.0);
+    let target = handle_of(cx, handle, &card);
+    scroll_to(cx, 0.0);
+    step(cx, handle, |window, cx| workspace.read(cx).focus.clone().focus(window, cx));
+    assert_eq!(inside(cx), (false, false));
+
+    // Mundur dari root: card terakhir ada di ujung urutan Tab.
+    assert!(tab_to(cx, handle, &target, "shift-tab"), "card terakhir tidak terjangkau");
+    step(cx, handle, |_, _| {});
+    assert_eq!(inside(cx), (true, true), "card fokus tidak digulir ke layar");
 }

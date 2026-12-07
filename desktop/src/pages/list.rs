@@ -42,7 +42,8 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
             column = column.child(menu::context(line, cx.weak_entity(), board::task_items(workspace, task)));
         }
     }
-    div().id("page-items").flex_1().min_h(px(0.0)).overflow_y_scroll().child(column).test_support().into_any_element()
+    let page = div().id("page-items").flex_1().min_h(px(0.0)).overflow_y_scroll().child(column);
+    parts::reveal_in(page, workspace.scroll("page-items")).test_support().into_any_element()
 }
 
 /// Satu baris task (`row-<task id>`): icon type, id, judul, chip. Klik membuka task di board

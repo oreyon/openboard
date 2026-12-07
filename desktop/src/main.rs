@@ -72,6 +72,7 @@ fn main() -> ExitCode {
     gpui_kit::application().with_assets(assets::AppAssets::new()).with_quit_mode(QuitMode::LastWindowClosed).run(
         move |cx| {
             gpui_kit::init(cx);
+            parts::init(cx);
             dialogs::init(cx);
             panel::init(cx);
             pickers::init(cx);

@@ -58,7 +58,7 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
             ));
         body = body.child(menu::context(row.test_support(), cx.weak_entity(), items(label)));
     }
-    list_body("page-labels", body)
+    list_body(workspace, "page-labels", body)
 }
 
 /// Judul menu warna: token dengan huruf pertama kapital ("Indigo").

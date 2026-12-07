@@ -264,7 +264,7 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
             .on_click(cx.listener(|this, _, window, cx| this.open_palette(window, cx)))
             .test_support(),
         )
-        .child(list.mt(px(10.0)))
+        .child(parts::reveal_in(list, workspace.scroll("sidebar-lists")).mt(px(10.0)))
         .child(project_dots(workspace, palette, cx))
 }
 

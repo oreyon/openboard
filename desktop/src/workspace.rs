@@ -90,6 +90,8 @@ pub struct Workspace {
     pub dialog_trap: FocusHandle,
     pub picker_trap: FocusHandle,
     pub error_trap: FocusHandle,
+    /// Scroll handle per container, untuk menggulir elemen fokus ke layar (`parts::reveal_in`).
+    pub(crate) scrolls: RefCell<HashMap<SharedString, ScrollHandle>>,
     /// Lapis di atas halaman baru tertutup: render berikutnya mengembalikan fokus ke lapis
     /// teratas yang tersisa, atau ke `focus`.
     pub refocus: bool,
@@ -177,6 +179,7 @@ impl Workspace {
             dialog_trap: cx.focus_handle(),
             picker_trap: cx.focus_handle(),
             error_trap: cx.focus_handle(),
+            scrolls: Default::default(),
             refocus: false,
             compact: false,
             swipe: 0.0,

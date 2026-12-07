@@ -56,5 +56,6 @@ pub fn page(workspace: &Workspace, palette: &Palette, _cx: &mut Context<Workspac
     }
 
     let body = div().flex().flex_col().gap(px(14.0)).p(px(18.0)).child(progress).child(lanes);
-    div().id("page-overview").flex_1().min_h(px(0.0)).overflow_y_scroll().child(body).test_support().into_any_element()
+    let page = div().id("page-overview").flex_1().min_h(px(0.0)).overflow_y_scroll().child(body);
+    parts::reveal_in(page, workspace.scroll("page-overview")).test_support().into_any_element()
 }

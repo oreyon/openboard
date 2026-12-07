@@ -160,6 +160,11 @@ impl Workspace {
         }
     }
 
+    /// Scroll handle milik container `name`; dibuat saat pertama diminta.
+    pub fn scroll(&self, name: impl Into<SharedString>) -> ScrollHandle {
+        self.scrolls.borrow_mut().entry(name.into()).or_default().clone()
+    }
+
     /// Ada dialog atau error di atas window: shortcut dan Escape panel menunggu.
     pub fn blocked(&self) -> bool {
         self.dialog.is_some() || self.picker.is_some() || self.error.is_some()

@@ -149,8 +149,9 @@ fn count_bar(
 }
 
 /// Isi halaman daftar yang bisa di-scroll, dengan id halaman untuk test.
-fn list_body(id: &'static str, body: Div) -> AnyElement {
-    div().id(id).flex_1().min_h(px(0.0)).overflow_y_scroll().child(body).test_support().into_any_element()
+fn list_body(workspace: &Workspace, id: &'static str, body: Div) -> AnyElement {
+    let page = div().id(id).flex_1().min_h(px(0.0)).overflow_y_scroll().child(body);
+    parts::reveal_in(page, workspace.scroll(id)).test_support().into_any_element()
 }
 
 /// Header plus isi, ditumpuk vertikal mengisi kartu halaman.

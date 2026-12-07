@@ -85,7 +85,8 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
         .child(top)
         .child(doing)
         .child(projects(workspace, palette, cx));
-    div().id("page-home").flex_1().min_h(px(0.0)).overflow_y_scroll().child(body).test_support().into_any_element()
+    let page = div().id("page-home").flex_1().min_h(px(0.0)).overflow_y_scroll().child(body);
+    parts::reveal_in(page, workspace.scroll("page-home")).test_support().into_any_element()
 }
 
 /// Block Projects: kartu `home-project-<id>` yang wrap sesuai lebar; klik membuka project.

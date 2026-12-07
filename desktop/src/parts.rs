@@ -1,6 +1,9 @@
 //! Komponen kecil yang dipakai semua halaman: chip, icon status/type/priority, tile project,
 //! tombol, badge, progress, dan block. Angka jarak dan warna dari `linux/src/style.css`.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::*;
 use openboard_core::{Priority, Project, TaskKind, TaskStatus};
 
@@ -25,12 +28,83 @@ pub fn kind_title(kind: TaskKind) -> &'static str {
     }
 }
 
+actions!(parts, [Reveal]);
+
+/// Bounds elemen yang baru difokus Tab, dibaca bertahap oleh container scroll di atasnya.
+#[derive(Default)]
+struct Target(Option<Bounds<Pixels>>);
+
+impl Global for Target {}
+
+/// Setelah Tab memindah fokus, kirim `Reveal` dari elemen fokus ke atas, supaya container
+/// `reveal_in` menggulirnya ke dalam layar (perilaku GTK).
+pub fn init(cx: &mut App) {
+    cx.observe_keystrokes(|event, window, cx| {
+        if event.keystroke.key == "tab" {
+            cx.default_global::<Target>().0 = None;
+            window.dispatch_action(Box::new(Reveal), cx);
+        }
+    })
+    .detach();
+}
+
 /// Tab stop dengan cincin accent saat fokus datang dari keyboard (daftar `tab_stop` GTK). Elemen
 /// harus sudah punya id dan border, supaya cincin tidak menggeser layout. `stop` mati selama ada
 /// lapis di atas halaman, jadi Tab tidak masuk ke belakang dialog.
-pub fn focus_stop<E: InteractiveElement>(element: E, stop: bool, ring: impl Into<Hsla>) -> E {
+pub fn focus_stop<E: InteractiveElement + ParentElement>(element: E, stop: bool, ring: impl Into<Hsla>) -> E {
     let ring: Hsla = ring.into();
-    element.tab_index(0).tab_stop(stop).focus_visible(move |style| style.border_color(ring))
+    // Canvas transparan seukuran elemen: satu-satunya cara tahu bounds-nya saat `Reveal` datang.
+    let bounds = Rc::new(Cell::new(Bounds::default()));
+    let store = bounds.clone();
+    element
+        .tab_index(0)
+        .tab_stop(stop)
+        .focus_visible(move |style| style.border_color(ring))
+        .on_action(move |_: &Reveal, _, cx| {
+            cx.default_global::<Target>().0 = Some(bounds.get());
+            cx.propagate();
+        })
+        // Canvas absolute ada di dalam border 1px, jadi dilebarkan lagi sebesar itu.
+        .child(
+            canvas(move |area, _, _| store.set(area.dilate(px(1.0))), |_, _, _, _| {})
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+        )
+}
+
+/// Container scroll yang menggulir elemen fokus ke dalam layar. Bounds target ikut digeser supaya
+/// container di luarnya (lane lalu board) menghitung dari posisi yang baru.
+pub fn reveal_in<E: StatefulInteractiveElement>(element: E, handle: ScrollHandle) -> E {
+    element.track_scroll(&handle).on_action(move |_: &Reveal, window, cx| {
+        cx.propagate();
+        let Some(mut target) = cx.default_global::<Target>().0 else { return };
+        let view = handle.bounds();
+        let delta = point(
+            shift(target.left(), target.right(), view.left(), view.right()),
+            shift(target.top(), target.bottom(), view.top(), view.bottom()),
+        );
+        if delta == Point::default() {
+            return;
+        }
+        handle.set_offset(handle.offset() + delta);
+        target.origin += delta;
+        cx.default_global::<Target>().0 = Some(target);
+        window.refresh();
+    })
+}
+
+/// Geseran satu sumbu supaya `lo..hi` masuk ke `view_lo..view_hi`; awal elemen didahulukan bila
+/// elemennya lebih besar dari view.
+fn shift(lo: Pixels, hi: Pixels, view_lo: Pixels, view_hi: Pixels) -> Pixels {
+    if lo < view_lo {
+        view_lo - lo
+    } else if hi > view_hi {
+        (view_hi - hi).max(view_lo - lo)
+    } else {
+        px(0.0)
+    }
 }
 
 pub fn prio_title(priority: Priority) -> &'static str {

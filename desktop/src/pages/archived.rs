@@ -58,5 +58,5 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
             .child(delete);
         body = body.child(row.test_support());
     }
-    list_body("page-archived", body)
+    list_body(workspace, "page-archived", body)
 }
