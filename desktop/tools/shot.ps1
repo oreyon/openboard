@@ -8,6 +8,8 @@ param(
     [ValidateSet('', 'home', 'overview', 'board', 'list', 'modules', 'labels', 'archived')][string]$View = '',
     [string]$Project,
     [string]$Today,
+    # Diteruskan ke OPENBOARD_TASK: OB-7, OB-7/notes, atau OB-7/history.
+    [string]$Task,
     [string]$Store,
     [string]$Exe
 )
@@ -51,6 +53,7 @@ try {
     if ($View) { $psi.EnvironmentVariables['OPENBOARD_VIEW'] = $View }
     if ($Project) { $psi.EnvironmentVariables['OPENBOARD_PROJECT'] = $Project }
     if ($Today) { $psi.EnvironmentVariables['OPENBOARD_TODAY'] = $Today }
+    if ($Task) { $psi.EnvironmentVariables['OPENBOARD_TASK'] = $Task }
     $p = [System.Diagnostics.Process]::Start($psi)
 
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
