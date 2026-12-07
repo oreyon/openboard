@@ -60,6 +60,14 @@ impl Rgb {
     }
 }
 
+/// Warna accent dari settings: token sistem, `system` (dan kosong) jadi blue.
+pub fn accent(setting: &str, dark: bool) -> Rgb {
+    match setting {
+        "" | "system" => Rgb::token("blue", dark),
+        token => Rgb::token(token, dark),
+    }
+}
+
 /// Warna theme sebuah project, atau token warnanya kalau belum diatur.
 pub fn theme_colors(project: &Project, dark: bool) -> Vec<Rgb> {
     let colors: Vec<Rgb> = project.theme_colors.iter().filter_map(|c| Rgb::hex(c)).collect();

@@ -343,3 +343,33 @@ fn agent_change_reloads(cx: &mut TestAppContext) {
     let _ = std::fs::remove_dir_all(&folder);
     assert_eq!(lines.lines().count(), 1, "reload log: {lines:?}");
 }
+
+fn sample_store() -> Arc<ProjectStore> {
+    let store = ProjectStore::open(":memory:".into()).expect("store memory");
+    store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    store
+}
+
+fn component_dark(cx: &mut TestAppContext) -> bool {
+    cx.update(|cx| gpui_kit::component::Theme::global(cx).is_dark())
+}
+
+#[gpui_kit::test]
+fn component_theme_follows_appearance(cx: &mut TestAppContext) {
+    let dark = Options { appearance: Some(Appearance::Dark), ..options() };
+    open_with(cx, sample_store(), dark, 1200.0, 800.0);
+    assert!(component_dark(cx));
+    open_with(cx, sample_store(), options(), 1200.0, 800.0);
+    assert!(!component_dark(cx));
+
+    // Tanpa override: Settings yang menentukan, dan accent ikut ke `primary`.
+    let (handle, workspace) = open_with(cx, sample_store(), Options { appearance: None, ..options() }, 1200.0, 800.0);
+    step(cx, handle, |window, cx| workspace.update(cx, |w, cx| w.set_appearance(2, window, cx)));
+    assert!(component_dark(cx));
+    step(cx, handle, |window, cx| workspace.update(cx, |w, cx| w.set_accent("pink".into(), window, cx)));
+    let primary = cx.update(|cx| gpui_kit::component::Theme::global(cx).primary);
+    let pink: gpui_kit::Hsla = crate::theme::Rgb::token("pink", true).rgba().into();
+    assert_eq!(primary, pink);
+    step(cx, handle, |window, cx| workspace.update(cx, |w, cx| w.set_appearance(1, window, cx)));
+    assert!(!component_dark(cx));
+}

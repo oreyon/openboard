@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 use std::path::PathBuf;
 
@@ -19,7 +20,7 @@ use crate::env::{self, Appearance, Options};
 use crate::parts;
 use crate::settings::Settings;
 use crate::state::{Filter, View};
-use crate::theme::{Palette, Rgb};
+use crate::theme::{self, Palette, Rgb};
 
 pub struct Workspace {
     pub store: Arc<ProjectStore>,
@@ -60,6 +61,8 @@ pub struct Workspace {
     pub card_bounds: CardBounds,
     /// Field "New task" yang sedang terbuka; paling banyak satu.
     pub new_task: Option<NewTask>,
+    /// Mode gelap dan accent yang terakhir diterapkan ke `Theme` gpui-component.
+    applied_theme: Option<(bool, String)>,
     _appearance_observer: Subscription,
     _poll: Option<Task<()>>,
 }
@@ -89,7 +92,10 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> Self {
         // Ikut sistem saat sistem berubah; yang dipaksa lewat env tidak terpengaruh.
-        let observer = cx.observe_window_appearance(window, |_, _, cx| cx.notify());
+        let observer = cx.observe_window_appearance(window, |this, window, cx| {
+            this.sync_theme(window, cx);
+            cx.notify();
+        });
         let settings = Settings::load(options.settings_path.as_deref());
         let appearance = options.appearance.unwrap_or(Appearance::from_setting(settings.appearance));
         let mut workspace = Workspace {
@@ -119,9 +125,11 @@ impl Workspace {
             font_family,
             card_bounds: CardBounds::default(),
             new_task: None,
+            applied_theme: None,
             _appearance_observer: observer,
             _poll: None,
         };
+        workspace.sync_theme(window, cx);
         workspace.reload();
         if let Some(key) = &options.project_key
             && let Some(project) = workspace.projects.iter().find(|p| p.key.eq_ignore_ascii_case(key))
@@ -195,11 +203,44 @@ impl Workspace {
     }
 
     /// Appearance di Settings; tidak berlaku selama `OPENBOARD_APPEARANCE` diisi.
-    pub fn set_appearance(&mut self, value: u8, cx: &mut Context<Self>) {
+    pub fn set_appearance(&mut self, value: u8, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.appearance = value;
         self.appearance = self.appearance_override.unwrap_or(Appearance::from_setting(value));
         self.save_settings();
+        self.sync_theme(window, cx);
         cx.notify();
+    }
+
+    /// Accent di Settings: token sistem atau `system` (blue).
+    pub fn set_accent(&mut self, accent: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.accent = accent;
+        self.save_settings();
+        self.sync_theme(window, cx);
+        cx.notify();
+    }
+
+    /// Samakan `Theme` gpui-component (input, menu, dialog) dengan light/dark dan accent app.
+    /// `Theme::change` me-refresh semua window, jadi hanya dipanggil saat nilainya berubah,
+    /// tidak pernah dari render.
+    fn sync_theme(&mut self, window: &mut Window, cx: &mut App) {
+        let dark = self.is_dark(window);
+        let wanted = (dark, self.settings.accent.clone());
+        if self.applied_theme.as_ref() == Some(&wanted) {
+            return;
+        }
+        let font = self.font_family.clone();
+        let mode = if dark { ThemeMode::Dark } else { ThemeMode::Light };
+        Theme::change(mode, Some(window), cx);
+        let accent = theme::accent(&wanted.1, dark);
+        Theme::update(cx, |t| {
+            t.primary = accent.rgba().into();
+            t.primary_hover = accent.mix(Rgb::gray(if dark { 1.0 } else { 0.0 }), 0.1).rgba().into();
+            t.primary_active = accent.mix(Rgb::gray(if dark { 1.0 } else { 0.0 }), 0.2).rgba().into();
+            t.primary_foreground = Rgb::gray(1.0).rgba().into();
+            t.ring = accent.rgba().into();
+            t.font_family = font;
+        });
+        self.applied_theme = Some(wanted);
     }
 
     pub fn go(&mut self, view: View, cx: &mut Context<Self>) {
@@ -477,7 +518,9 @@ impl Render for Workspace {
         {
             env::append_reload_log(path);
         }
-        let palette = Palette::new(self.project(), self.is_dark(window));
+        let dark = self.is_dark(window);
+        let mut palette = Palette::new(self.project(), dark);
+        palette.accent = theme::accent(&self.settings.accent, dark);
         let sidebar = self.sidebar(&palette, cx);
         // Halaman tidak `h_full`: margin vertikal ditambah `h_full` membuat bawahnya terpotong;
         // tinggi datang dari stretch di flex row.
