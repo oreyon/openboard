@@ -1762,3 +1762,243 @@ fn notes_ctrl_b_wraps(cx: &mut TestAppContext) {
     blur(cx, handle, &workspace);
     assert_eq!(stored_task(&workspace, cx, &card).unwrap().notes, "**kata**");
 }
+
+// ---- Editor notes: mouse, naik turun, clipboard (F3.6) ----
+
+/// Titik window untuk offset sumber di layout notes saat ini, di tengah tinggi barisnya.
+fn notes_point(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    notes: &Entity<crate::notes::NotesEditor>,
+    offset: usize,
+) -> Point<gpui_kit::Pixels> {
+    step(cx, handle, |_, cx| {
+        let (at, height) = notes.read(cx).point_for(offset).expect("layout notes");
+        point(at.x + px(1.0), at.y + height / 2.0)
+    })
+}
+
+/// Klik kiri mentah di titik window.
+fn click_point(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    at: Point<gpui_kit::Pixels>,
+    count: usize,
+    shift: bool,
+) {
+    use gpui_kit::{InputEvent as _, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+    let modifiers = Modifiers { shift, ..Default::default() };
+    step(cx, handle, |window, cx| {
+        window.dispatch_event(MouseMoveEvent { position: at, pressed_button: None, modifiers }.to_platform_input(), cx);
+        window.render_frame(cx);
+        window.dispatch_event(
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers,
+                click_count: count,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            cx,
+        );
+        window.render_frame(cx);
+        window.dispatch_event(
+            MouseUpEvent { button: MouseButton::Left, position: at, modifiers, click_count: count }.to_platform_input(),
+            cx,
+        );
+    });
+}
+
+fn notes_text(cx: &mut TestAppContext, notes: &Entity<crate::notes::NotesEditor>) -> String {
+    cx.update(|cx| notes.read(cx).text().to_string())
+}
+
+#[gpui_kit::test]
+fn notes_click_places_caret(cx: &mut TestAppContext) {
+    let (handle, workspace, _) = open_notes(cx, NOTES_SAMPLE);
+    let (_, notes) = panel_states(&workspace, cx);
+    step(cx, handle, |_, _| {});
+    // Belum fokus: baris 2 tampil tanpa mark. Klik di antara "te" dan "bal".
+    let target = NOTES_SAMPLE.find("tebal").unwrap() + 2;
+    let at = notes_point(cx, handle, &notes, target);
+    click_point(cx, handle, at, 1, false);
+    let focused = step(cx, handle, |window, cx| notes.read(cx).focus_handle(cx).is_focused(window));
+    assert!(focused, "klik tidak memfokuskan notes");
+    let selection = cx.update(|cx| notes.read(cx).selection());
+    assert_eq!(selection, target..target, "klik biasa tidak boleh menyeleksi");
+    // Baris caret kini tampil dengan mark-nya.
+    let lines = shown_now(cx, handle, &notes);
+    assert_eq!(lines[1], "Paragraf **tebal** dan *miring*");
+
+    // Shift klik memperluas seleksi dari caret.
+    let end = NOTES_SAMPLE.find("dan").unwrap();
+    let at = notes_point(cx, handle, &notes, end);
+    click_point(cx, handle, at, 1, true);
+    assert_eq!(cx.update(|cx| notes.read(cx).selection()), target..end);
+
+    // Klik dua kali memilih kata, tiga kali memilih baris.
+    let word = NOTES_SAMPLE.find("Paragraf").unwrap();
+    let at = notes_point(cx, handle, &notes, word + 3);
+    click_point(cx, handle, at, 2, false);
+    assert_eq!(cx.update(|cx| notes.read(cx).selection()), word..word + "Paragraf".len());
+    click_point(cx, handle, at, 3, false);
+    let line = cx.update(|cx| notes.read(cx).selection());
+    assert_eq!(line.start, word);
+    // Seluruh baris kedua ikut terpilih.
+    let line_end = word + "Paragraf **tebal** dan *miring*".len();
+    assert!(line.end >= line_end, "baris {line:?} kurang dari {line_end}");
+}
+
+#[gpui_kit::test]
+fn notes_drag_selects(cx: &mut TestAppContext) {
+    let (handle, workspace, _) = open_notes(cx, NOTES_SAMPLE);
+    let (_, notes) = panel_states(&workspace, cx);
+    focus_notes(cx, handle, &workspace);
+    // Caret di baris terakhir supaya baris 2 dan 3 tidak bergeser saat drag mulai.
+    step(cx, handle, |window, cx| window.press("ctrl-end", cx));
+    let start = NOTES_SAMPLE.find("tebal").unwrap();
+    let from = notes_point(cx, handle, &notes, start);
+    // Selesai di kiri editor (di luar `panel-notes`), sejajar baris checklist.
+    let panel = step(cx, handle, |window, _| window.find("panel-notes").bounds());
+    let row = notes_point(cx, handle, &notes, NOTES_SAMPLE.find("- [ ]").unwrap());
+    let to = point(panel.left() - px(30.0), row.y);
+    step(cx, handle, |window, cx| window.drag(from, to, cx));
+    let selection = cx.update(|cx| notes.read(cx).selection());
+    assert_eq!(selection, start..NOTES_SAMPLE.find("- [ ]").unwrap());
+    let head = cx.update(|cx| notes.read(cx).head());
+    assert_eq!(head, selection.end);
+}
+
+#[gpui_kit::test]
+fn notes_up_down_follow_wrapping(cx: &mut TestAppContext) {
+    let paragraph = "kata panjang ".repeat(60).trim_end().to_string();
+    let text = format!("{paragraph}\nakhir");
+    let (handle, workspace, _) = open_notes(cx, &text);
+    let (_, notes) = panel_states(&workspace, cx);
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("ctrl-home", cx));
+    let (heights, line) = step(cx, handle, |_, cx| {
+        let editor = notes.read(cx);
+        (editor.row_heights(), editor.caret_point().unwrap().1)
+    });
+    let visual = (heights[0] / line).round() as usize;
+    assert!(visual >= 3, "paragraf tidak wrap: {heights:?}, baris {line:?}");
+
+    // Turun satu baris visual per tekan: offset naik, caret turun satu tinggi baris, masih di
+    // paragraf yang sama sampai baris visual terakhirnya.
+    let mut heads = vec![0];
+    let mut ys = vec![step(cx, handle, |_, cx| notes.read(cx).caret_point().unwrap().0.y)];
+    for _ in 1..visual {
+        step(cx, handle, |window, cx| window.press("down", cx));
+        let (head, at) = step(cx, handle, |_, cx| {
+            let editor = notes.read(cx);
+            (editor.head(), editor.caret_point().unwrap().0)
+        });
+        assert!(head > *heads.last().unwrap() && head <= paragraph.len(), "turun macet di {head}");
+        assert_eq!(at.y - *ys.last().unwrap(), line, "turun bukan satu baris visual");
+        heads.push(head);
+        ys.push(at.y);
+    }
+    // Berikutnya ke baris "akhir", lalu lewat baris terakhir ke akhir teks.
+    step(cx, handle, |window, cx| window.press("down", cx));
+    assert_eq!(cx.update(|cx| notes.read(cx).head()), paragraph.len() + 1);
+    step(cx, handle, |window, cx| window.press("down", cx));
+    assert_eq!(cx.update(|cx| notes.read(cx).head()), text.len());
+
+    // Naik kembali melewati baris visual yang sama, lalu lewat baris pertama ke awal teks.
+    step(cx, handle, |window, cx| window.press("ctrl-home", cx));
+    step(cx, handle, |window, cx| window.press("right", cx));
+    step(cx, handle, |window, cx| window.press("right", cx));
+    for _ in 1..visual {
+        step(cx, handle, |window, cx| window.press("down", cx));
+    }
+    let bottom = step(cx, handle, |_, cx| notes.read(cx).caret_point().unwrap().0);
+    for _ in 1..visual {
+        step(cx, handle, |window, cx| window.press("up", cx));
+    }
+    let top = step(cx, handle, |_, cx| notes.read(cx).caret_point().unwrap().0);
+    assert_eq!(cx.update(|cx| notes.read(cx).head()), 2, "x tidak diingat selama naik turun");
+    assert_eq!(top.x, bottom.x.max(top.x));
+    step(cx, handle, |window, cx| window.press("up", cx));
+    assert_eq!(cx.update(|cx| notes.read(cx).head()), 0);
+
+    // Shift turun menyeleksi.
+    step(cx, handle, |window, cx| window.press("shift-down", cx));
+    let selection = cx.update(|cx| notes.read(cx).selection());
+    assert_eq!(selection.start, 0);
+    assert!(selection.end > 0);
+}
+
+#[gpui_kit::test]
+fn notes_copy_paste(cx: &mut TestAppContext) {
+    let (handle, workspace, card) = open_notes(cx, "a **b**");
+    let (_, notes) = panel_states(&workspace, cx);
+    focus_notes(cx, handle, &workspace);
+    // Yang disalin sumber Markdown.
+    step(cx, handle, |window, cx| window.press("ctrl-c", cx));
+    let copied = cx.update(|cx| cx.read_from_clipboard().and_then(|i| i.text()));
+    assert_eq!(copied.as_deref(), Some("a **b**"));
+    step(cx, handle, |window, cx| window.press("ctrl-x", cx));
+    assert_eq!(notes_text(cx, &notes), "");
+    step(cx, handle, |window, cx| window.press("ctrl-v", cx));
+    step(cx, handle, |window, cx| window.press("ctrl-v", cx));
+    assert_eq!(notes_text(cx, &notes), "a **b**a **b**");
+    // CRLF dari clipboard jadi LF.
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("x\r\ny\rz".into())));
+    step(cx, handle, |window, cx| window.press("ctrl-v", cx));
+    assert_eq!(notes_text(cx, &notes), "a **b**a **b**x\ny\nz");
+    blur(cx, handle, &workspace);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().notes, "a **b**a **b**x\ny\nz");
+}
+
+#[gpui_kit::test]
+fn notes_undo_redo(cx: &mut TestAppContext) {
+    let (handle, workspace, card) = open_notes(cx, "");
+    let (_, notes) = panel_states(&workspace, cx);
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.input("abc", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    step(cx, handle, |window, cx| window.input("def", cx));
+    assert_eq!(notes_text(cx, &notes), "abc\ndef");
+    step(cx, handle, |window, cx| window.press("ctrl-z", cx));
+    let undone = notes_text(cx, &notes);
+    assert!(undone.len() < "abc\ndef".len() && "abc\ndef".starts_with(&undone), "undo: {undone:?}");
+    step(cx, handle, |window, cx| window.press("ctrl-y", cx));
+    assert_eq!(notes_text(cx, &notes), "abc\ndef");
+    step(cx, handle, |window, cx| window.press("ctrl-z", cx));
+    step(cx, handle, |window, cx| window.press("ctrl-shift-z", cx));
+    assert_eq!(notes_text(cx, &notes), "abc\ndef");
+    // Paste juga satu langkah undo.
+    cx.update(|cx| cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string("!".into())));
+    step(cx, handle, |window, cx| window.press("ctrl-v", cx));
+    assert_eq!(notes_text(cx, &notes), "abc\ndef!");
+    step(cx, handle, |window, cx| window.press("ctrl-z", cx));
+    assert_eq!(notes_text(cx, &notes), "abc\ndef");
+    blur(cx, handle, &workspace);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().notes, "abc\ndef");
+}
+
+#[gpui_kit::test]
+fn notes_scrolls_to_caret(cx: &mut TestAppContext) {
+    let text = (1..=200).map(|i| format!("baris {i}")).collect::<Vec<_>>().join("\n");
+    let (handle, workspace, _) = open_notes(cx, &text);
+    let (_, notes) = panel_states(&workspace, cx);
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("ctrl-end", cx));
+    step(cx, handle, |_, _| {});
+    let (panel, caret) = step(cx, handle, |window, cx| {
+        (window.find("panel-notes").bounds(), notes.read(cx).caret_point().expect("layout notes"))
+    });
+    let (at, height) = caret;
+    assert!(
+        at.y >= panel.top() && at.y + height <= panel.bottom(),
+        "caret {at:?} tinggi {height:?} di luar panel-notes {panel:?}"
+    );
+    // Kembali ke atas juga terlihat.
+    step(cx, handle, |window, cx| window.press("ctrl-home", cx));
+    step(cx, handle, |_, _| {});
+    let (panel, (at, _)) =
+        step(cx, handle, |window, cx| (window.find("panel-notes").bounds(), notes.read(cx).caret_point().unwrap()));
+    assert!(at.y >= panel.top(), "caret {at:?} di atas panel-notes {panel:?}");
+}

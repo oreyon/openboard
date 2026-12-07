@@ -4,7 +4,7 @@
 //!
 //! Elemen menyusun layout sendiri: tiap baris sumber jadi satu `WrappedLine` dari `shape_text`
 //! dengan ukuran font baris itu (heading lebih besar). Layout frame terakhir disimpan di entity
-//! untuk IME (`bounds_for_range`) dan nanti mouse (F3.6).
+//! untuk IME (`bounds_for_range`), mouse, dan naik turun per baris visual (`Frame::offset_at`).
 
 use std::cell::RefCell;
 use std::ops::Range;
@@ -47,6 +47,17 @@ actions!(
         ToggleItalic,
         FocusNextField,
         FocusPrevField,
+        MoveUp,
+        MoveDown,
+        SelectUp,
+        SelectDown,
+        PageUp,
+        PageDown,
+        SelectPageUp,
+        SelectPageDown,
+        CopyText,
+        CutText,
+        PasteText,
     ]
 );
 
@@ -59,6 +70,10 @@ const BASE_SIZE: f32 = 13.0;
 const LINE_HEIGHT: f32 = 1.45;
 /// Indent quote.
 const QUOTE_INDENT: f32 = 14.0;
+/// Interval kedip caret.
+const BLINK: std::time::Duration = std::time::Duration::from_millis(530);
+/// Jarak gerak pointer sebelum mouse down jadi drag, supaya klik biasa tidak menyeleksi.
+const DRAG_THRESHOLD: f32 = 3.0;
 
 pub fn init(cx: &mut App) {
     let c = Some(CONTEXT);
@@ -95,6 +110,20 @@ pub fn init(cx: &mut App) {
         // Tab memindahkan fokus, bukan mengetik tab.
         KeyBinding::new("tab", FocusNextField, c),
         KeyBinding::new("shift-tab", FocusPrevField, c),
+        KeyBinding::new("up", MoveUp, c),
+        KeyBinding::new("down", MoveDown, c),
+        KeyBinding::new("shift-up", SelectUp, c),
+        KeyBinding::new("shift-down", SelectDown, c),
+        KeyBinding::new("pageup", PageUp, c),
+        KeyBinding::new("pagedown", PageDown, c),
+        KeyBinding::new("shift-pageup", SelectPageUp, c),
+        KeyBinding::new("shift-pagedown", SelectPageDown, c),
+        KeyBinding::new("ctrl-c", CopyText, c),
+        KeyBinding::new("ctrl-x", CutText, c),
+        KeyBinding::new("ctrl-v", PasteText, c),
+        KeyBinding::new("ctrl-insert", CopyText, c),
+        KeyBinding::new("shift-delete", CutText, c),
+        KeyBinding::new("shift-insert", PasteText, c),
     ]);
 }
 
@@ -124,6 +153,20 @@ struct Frame {
     bounds: Bounds<Pixels>,
 }
 
+impl Row {
+    /// Tinggi baris sumber termasuk semua baris visual hasil wrap.
+    fn height(&self) -> Pixels {
+        self.wrapped.size(self.line_height).height.max(self.line_height)
+    }
+
+    /// Index tampilan awal baris visual ke-`visual` (1 = baris hasil wrap pertama).
+    fn wrap_start(&self, visual: usize) -> Option<usize> {
+        let boundary = self.wrapped.wrap_boundaries.get(visual.checked_sub(1)?)?;
+        let run = self.wrapped.unwrapped_layout.runs.get(boundary.run_ix)?;
+        Some(run.glyphs.get(boundary.glyph_ix)?.index)
+    }
+}
+
 impl Frame {
     /// Baris yang memuat offset sumber.
     fn row_for(&self, offset: usize) -> Option<&Row> {
@@ -132,10 +175,45 @@ impl Frame {
 
     /// Posisi (window) offset sumber, sudut kiri atas caret, beserta tinggi barisnya.
     fn caret(&self, offset: usize) -> Option<(Point<Pixels>, Pixels)> {
+        self.caret_at(offset, false)
+    }
+
+    /// Seperti `caret`, tapi `downstream` menaruh caret di batas wrap pada awal baris visual
+    /// berikutnya, bukan di ujung baris sebelumnya.
+    fn caret_at(&self, offset: usize, downstream: bool) -> Option<(Point<Pixels>, Pixels)> {
         let row = self.row_for(offset)?;
         let index = row.line.to_display(offset - row.source.start);
-        let pos = row.wrapped.position_for_index(index, row.line_height).unwrap_or_default();
-        Some((self.bounds.origin + point(row.indent + pos.x, row.top + pos.y), row.line_height))
+        let lh = row.line_height;
+        let mut pos = row.wrapped.position_for_index(index, lh).unwrap_or_default();
+        if downstream {
+            let visual = (pos.y / lh).round() as usize + 1;
+            if row.wrap_start(visual) == Some(index) {
+                pos = point(px(0.0), lh * visual as f32);
+            }
+        }
+        Some((self.bounds.origin + point(row.indent + pos.x, row.top + pos.y), lh))
+    }
+
+    /// Bawah isi teks (window), di bawahnya hanya ruang kosong elemen.
+    fn content_bottom(&self) -> Pixels {
+        self.bounds.top() + self.rows.last().map(|r| r.top + r.height()).unwrap_or_default()
+    }
+
+    /// Offset sumber terdekat dari titik window, beserta apakah titik itu di awal baris hasil
+    /// wrap (untuk `caret_at`). Titik di atas teks jatuh ke baris pertama, di bawahnya ke terakhir.
+    fn offset_at(&self, position: Point<Pixels>) -> (usize, bool) {
+        let local = position - self.bounds.origin;
+        let Some(row) = self.rows.iter().rev().find(|r| local.y >= r.top).or(self.rows.first()) else {
+            return (0, false);
+        };
+        let lh = row.line_height;
+        let y = (local.y - row.top).max(px(0.0)).min(row.height() - px(0.5));
+        let index = match row.wrapped.closest_index_for_position(point(local.x - row.indent, y), lh) {
+            Ok(i) | Err(i) => i,
+        };
+        let visual = (y / lh) as usize;
+        let downstream = visual > 0 && row.wrap_start(visual) == Some(index);
+        (row.source.start + row.line.to_source(index), downstream)
     }
 }
 
@@ -146,6 +224,16 @@ pub struct NotesEditor {
     last: Option<Rc<Frame>>,
     /// Gulir sampai caret terlihat di frame berikutnya.
     reveal: bool,
+    /// x (window) yang dituju selama naik turun berurutan.
+    goal_x: Option<Pixels>,
+    /// Caret di batas wrap tampil di awal baris visual berikutnya.
+    downstream: bool,
+    /// Titik mouse down kiri selama tombol ditahan; `dragging` setelah pointer bergerak cukup jauh.
+    press: Option<Point<Pixels>>,
+    dragging: bool,
+    /// Timer kedip; hanya ada saat fokus dan window aktif.
+    blink: Option<Task<()>>,
+    caret_on: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -160,10 +248,19 @@ impl Focusable for NotesEditor {
 impl NotesEditor {
     pub fn new(text: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus = cx.focus_handle();
-        let on_focus = cx.on_focus(&focus, window, |_, _, cx| cx.notify());
-        let on_blur = cx.on_blur(&focus, window, |this, _, cx| {
+        let on_focus = cx.on_focus(&focus, window, |this, window, cx| {
+            this.sync_blink(window, cx);
+            cx.notify();
+        });
+        let on_blur = cx.on_blur(&focus, window, |this, window, cx| {
             this.buffer.unmark();
+            this.press = None;
+            this.sync_blink(window, cx);
             cx.emit(NotesEvent::Blur);
+            cx.notify();
+        });
+        let on_active = cx.observe_window_activation(window, |this, window, cx| {
+            this.sync_blink(window, cx);
             cx.notify();
         });
         NotesEditor {
@@ -172,7 +269,49 @@ impl NotesEditor {
             scroll: ScrollHandle::new(),
             last: None,
             reveal: false,
-            _subscriptions: vec![on_focus, on_blur],
+            goal_x: None,
+            downstream: false,
+            press: None,
+            dragging: false,
+            blink: None,
+            caret_on: true,
+            _subscriptions: vec![on_focus, on_blur, on_active],
+        }
+    }
+
+    /// Kedip hanya saat fokus dan window aktif; selain itu timer dibuang supaya idle tetap diam.
+    fn sync_blink(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if self.focus.is_focused(window) && window.is_window_active() {
+            self.restart_blink(cx);
+        } else {
+            self.blink = None;
+            self.caret_on = true;
+        }
+    }
+
+    /// Caret tampil penuh lalu mulai berkedip lagi dari awal.
+    fn restart_blink(&mut self, cx: &mut Context<Self>) {
+        self.caret_on = true;
+        self.blink = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(BLINK).await;
+                let alive = this.update(cx, |this, cx| {
+                    this.caret_on = !this.caret_on;
+                    cx.notify();
+                });
+                if alive.is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Setelah ketikan atau gerak: caret diam tampil, dan kedip mulai lagi bila sedang berjalan.
+    fn wake_caret(&mut self, cx: &mut Context<Self>) {
+        if self.blink.is_some() {
+            self.restart_blink(cx);
+        } else {
+            self.caret_on = true;
         }
     }
 
@@ -204,6 +343,28 @@ impl NotesEditor {
     }
 
     #[cfg(test)]
+    pub fn selection(&self) -> Range<usize> {
+        self.buffer.selection()
+    }
+
+    #[cfg(test)]
+    pub fn head(&self) -> usize {
+        self.buffer.head()
+    }
+
+    /// Posisi window offset sumber di layout frame terakhir, beserta tinggi barisnya.
+    #[cfg(test)]
+    pub fn point_for(&self, offset: usize) -> Option<(Point<Pixels>, Pixels)> {
+        self.frame()?.caret(offset)
+    }
+
+    /// Posisi caret yang digambar (dengan affinity wrap).
+    #[cfg(test)]
+    pub fn caret_point(&self) -> Option<(Point<Pixels>, Pixels)> {
+        self.frame()?.caret_at(self.buffer.head(), self.downstream)
+    }
+
+    #[cfg(test)]
     pub fn is_composing(&self) -> bool {
         self.buffer.marked().is_some()
     }
@@ -230,6 +391,9 @@ impl NotesEditor {
         let before = self.buffer.text().to_string();
         change(&mut self.buffer);
         self.reveal = true;
+        self.goal_x = None;
+        self.downstream = false;
+        self.wake_caret(cx);
         window.notify_text_input_changed(&self.focus);
         cx.notify();
         if self.buffer.text() != before {
@@ -241,6 +405,9 @@ impl NotesEditor {
     fn motion(&mut self, window: &mut Window, cx: &mut Context<Self>, change: impl FnOnce(&mut Buffer)) {
         change(&mut self.buffer);
         self.reveal = true;
+        self.goal_x = None;
+        self.downstream = false;
+        self.wake_caret(cx);
         window.notify_text_selection_changed(&self.focus);
         cx.notify();
     }
@@ -303,11 +470,104 @@ impl NotesEditor {
             self.edit(window, cx, |b| {
                 b.toggle_mark("*");
             });
+        } else if a.is::<MoveUp>() {
+            self.vertical(false, false, false, window, cx);
+        } else if a.is::<MoveDown>() {
+            self.vertical(true, false, false, window, cx);
+        } else if a.is::<SelectUp>() {
+            self.vertical(false, false, true, window, cx);
+        } else if a.is::<SelectDown>() {
+            self.vertical(true, false, true, window, cx);
+        } else if a.is::<PageUp>() {
+            self.vertical(false, true, false, window, cx);
+        } else if a.is::<PageDown>() {
+            self.vertical(true, true, false, window, cx);
+        } else if a.is::<SelectPageUp>() {
+            self.vertical(false, true, true, window, cx);
+        } else if a.is::<SelectPageDown>() {
+            self.vertical(true, true, true, window, cx);
+        } else if a.is::<CopyText>() {
+            self.copy(cx);
+        } else if a.is::<CutText>() {
+            if self.copy(cx) {
+                self.edit(window, cx, |b| b.backspace());
+            }
+        } else if a.is::<PasteText>() {
+            let text = cx.read_from_clipboard().and_then(|item| item.text());
+            if let Some(text) = text.filter(|t| !t.is_empty()) {
+                // `insert` menormalisasi CRLF dan CR jadi LF.
+                self.edit(window, cx, |b| b.insert(&text));
+            }
         } else if a.is::<FocusNextField>() {
             window.focus_next(cx);
         } else if a.is::<FocusPrevField>() {
             window.focus_prev(cx);
         }
+    }
+
+    /// Salin seleksi (teks Markdown sumber). `false` bila tidak ada seleksi.
+    fn copy(&mut self, cx: &mut Context<Self>) -> bool {
+        let selection = self.buffer.selection();
+        if selection.is_empty() {
+            return false;
+        }
+        cx.write_to_clipboard(ClipboardItem::new_string(self.buffer.text()[selection].to_string()));
+        true
+    }
+
+    /// Naik atau turun satu baris visual (atau satu halaman), dengan x yang diingat selama naik
+    /// turun berurutan. Lewat baris pertama ke awal teks, lewat baris terakhir ke akhir.
+    fn vertical(&mut self, down: bool, page: bool, extend: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(frame) = self.frame() else { return };
+        let Some((at, height)) = frame.caret_at(self.buffer.head(), self.downstream) else { return };
+        let x = self.goal_x.unwrap_or(at.x);
+        let step = if page { self.scroll.bounds().size.height.max(height) } else { height };
+        let y = if down { at.y + step + px(1.0) } else { at.y + height - step - px(1.0) };
+        let (target, downstream) = if y < frame.bounds.top() {
+            (0, false)
+        } else if y >= frame.content_bottom() {
+            (self.buffer.text().len(), false)
+        } else {
+            frame.offset_at(point(x, y))
+        };
+        self.motion(window, cx, |b| b.move_to(target, extend));
+        self.goal_x = Some(x);
+        self.downstream = downstream;
+    }
+
+    fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // Offset dihitung dari layout sebelum klik; fokus bisa membuat mark baris caret muncul.
+        let Some((offset, downstream)) = self.frame().map(|f| f.offset_at(event.position)) else { return };
+        match event.click_count {
+            0 | 1 => {
+                let extend = event.modifiers.shift;
+                self.motion(window, cx, |b| b.move_to(offset, extend));
+                self.downstream = downstream && !extend;
+                self.press = Some(event.position);
+                self.dragging = false;
+            }
+            2 => self.motion(window, cx, |b| b.select_word_at(offset)),
+            _ => self.motion(window, cx, |b| b.select_line_at(offset)),
+        }
+        if !self.focus.is_focused(window) {
+            window.focus(&self.focus, cx);
+        }
+    }
+
+    fn mouse_move(&mut self, event: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(origin) = self.press else { return };
+        if event.pressed_button != Some(MouseButton::Left) {
+            self.press = None;
+            return;
+        }
+        let moved = event.position - origin;
+        if !self.dragging && moved.x.abs().max(moved.y.abs()) < px(DRAG_THRESHOLD) {
+            return;
+        }
+        self.dragging = true;
+        let Some((offset, downstream)) = self.frame().map(|f| f.offset_at(event.position)) else { return };
+        self.motion(window, cx, |b| b.move_to(offset, true));
+        self.downstream = downstream;
     }
 
     /// Layout frame terakhir, hanya bila masih cocok dengan teks.
@@ -356,6 +616,17 @@ impl Render for NotesEditor {
             ToggleItalic,
             FocusNextField,
             FocusPrevField,
+            MoveUp,
+            MoveDown,
+            SelectUp,
+            SelectDown,
+            PageUp,
+            PageDown,
+            SelectPageUp,
+            SelectPageDown,
+            CopyText,
+            CutText,
+            PasteText,
         );
         root.child(
             div()
@@ -462,14 +733,8 @@ impl EntityInputHandler for NotesEditor {
         _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
-        let frame = self.frame()?;
-        let local = position - frame.bounds.origin;
-        let row = frame.rows.iter().rev().find(|r| local.y >= r.top).or(frame.rows.first())?;
-        let inside = point(local.x - row.indent, local.y - row.top);
-        let index = match row.wrapped.closest_index_for_position(inside, row.line_height) {
-            Ok(i) | Err(i) => i,
-        };
-        Some(self.buffer.to_utf16(row.source.start + row.line.to_source(index)))
+        let (offset, _) = self.frame()?.offset_at(position);
+        Some(self.buffer.to_utf16(offset))
     }
 }
 
@@ -569,7 +834,7 @@ type Shared = Rc<RefCell<Vec<Row>>>;
 
 impl Element for NotesElement {
     type RequestLayoutState = Shared;
-    type PrepaintState = ();
+    type PrepaintState = Hitbox;
 
     fn id(&self) -> Option<ElementId> {
         None
@@ -629,11 +894,12 @@ impl Element for NotesElement {
         &mut self,
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
-        _: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _: &mut Self::RequestLayoutState,
-        _: &mut Window,
+        window: &mut Window,
         _: &mut App,
-    ) {
+    ) -> Hitbox {
+        window.insert_hitbox(bounds, HitboxBehavior::Normal)
     }
 
     fn paint(
@@ -642,7 +908,7 @@ impl Element for NotesElement {
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         shared: &mut Self::RequestLayoutState,
-        _: &mut (),
+        hitbox: &mut Hitbox,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -652,8 +918,12 @@ impl Element for NotesElement {
         let focused = focus.is_focused(window);
         let selection = editor.buffer.selection();
         let head = editor.buffer.head();
+        let downstream = editor.downstream;
+        let caret_on = editor.caret_on;
         let frame = Rc::new(Frame { text: editor.buffer.text().to_string(), rows, bounds });
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.editor.clone()), cx);
+        window.set_cursor_style(CursorStyle::IBeam, hitbox);
+        mouse_listeners(&self.editor, hitbox.clone(), window);
 
         let selection_color = Theme::global(cx).selection;
         if focused && !selection.is_empty() {
@@ -673,8 +943,11 @@ impl Element for NotesElement {
             row.wrapped.paint_background(origin, row.line_height, TextAlign::Left, None, window, cx).ok();
             row.wrapped.paint(origin, row.line_height, TextAlign::Left, None, window, cx).ok();
         }
-        let caret = frame.caret(head);
-        if focused && let Some((at, height)) = caret {
+        let caret = frame.caret_at(head, downstream);
+        if focused
+            && caret_on
+            && let Some((at, height)) = caret
+        {
             let color = window.text_style().color;
             window.paint_quad(fill(Bounds::new(at, size(px(1.5), height)), color));
         }
@@ -702,6 +975,33 @@ impl Element for NotesElement {
             }
         }
     }
+}
+
+/// Mouse: klik menaruh caret, drag menyeleksi (juga di luar editor, karena move dan up tidak
+/// dibatasi hitbox), klik dua dan tiga kali memilih kata dan baris.
+fn mouse_listeners(editor: &Entity<NotesEditor>, hitbox: Hitbox, window: &mut Window) {
+    let down = editor.clone();
+    window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+        if phase == DispatchPhase::Bubble && event.button == MouseButton::Left && hitbox.is_hovered(window) {
+            down.update(cx, |editor, cx| editor.mouse_down(event, window, cx));
+            cx.stop_propagation();
+        }
+    });
+    let moving = editor.clone();
+    window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+        if phase == DispatchPhase::Bubble && moving.read(cx).press.is_some() {
+            moving.update(cx, |editor, cx| editor.mouse_move(event, window, cx));
+        }
+    });
+    let up = editor.clone();
+    window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
+        if phase == DispatchPhase::Bubble && event.button == MouseButton::Left && up.read(cx).press.is_some() {
+            up.update(cx, |editor, _| {
+                editor.press = None;
+                editor.dragging = false;
+            });
+        }
+    });
 }
 
 /// Sorotan seleksi dalam satu baris sumber, dari `start` sampai `end` (byte sumber), mengikuti wrap.
