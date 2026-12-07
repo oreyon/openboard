@@ -473,3 +473,53 @@ fn store_error_is_shown(cx: &mut TestAppContext) {
     cx.update(|cx| assert!(workspace.read(cx).error.is_none()));
     step(cx, handle, |window, _| assert!(window.try_find("error").is_none()));
 }
+
+/// View kecil yang memasang menu bersama ke div ber-id (klik kanan) dan tombol `dots`.
+struct MenuProbe {
+    workspace: gpui_kit::WeakEntity<Workspace>,
+}
+
+impl gpui_kit::Render for MenuProbe {
+    fn render(&mut self, _: &mut Window, _: &mut gpui_kit::Context<Self>) -> impl gpui_kit::IntoElement {
+        use gpui_kit::*;
+        let items = || {
+            vec![
+                crate::menu::MenuItem::new("Rename", |w: &mut Workspace, _, _| w.error = Some("renamed".into())),
+                crate::menu::MenuItem::Separator,
+                crate::menu::MenuItem::danger("Delete", |w: &mut Workspace, _, _| w.error = Some("deleted".into())),
+            ]
+        };
+        div()
+            .size_full()
+            .child(crate::menu::context(
+                div().id("menu-target").test_support().size(px(200.0)),
+                self.workspace.clone(),
+                items(),
+            ))
+            .child(crate::menu::dots("menu-dots", self.workspace.clone(), items()))
+    }
+}
+
+#[gpui_kit::test]
+fn menu_runs_item(cx: &mut TestAppContext) {
+    let (_, workspace) = open(cx);
+    let weak = workspace.downgrade();
+    let handle = cx.update(|cx| {
+        let bounds = Bounds { origin: Point::default(), size: size(px(600.0), px(600.0)) };
+        let window_options =
+            WindowOptions { window_bounds: Some(WindowBounds::Windowed(bounds)), ..Default::default() };
+        gpui_kit::open_window(window_options, cx, |_, cx| cx.new(|_| MenuProbe { workspace: weak })).expect("probe").0
+    });
+    let error = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).error.clone());
+
+    // Klik kanan membuka menu; item pertama dijalankan lewat keyboard.
+    step(cx, handle, |window, cx| window.right_click("menu-target", cx));
+    step(cx, handle, |window, _| assert!(window.find("popup-menu").visible(), "menu klik kanan tidak terbuka"));
+    step(cx, handle, |window, cx| window.press("down", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert_eq!(error(cx).as_deref(), Some("renamed"));
+
+    // Tombol dots membuka daftar yang sama.
+    step(cx, handle, |window, cx| window.click("menu-dots", cx));
+    step(cx, handle, |window, _| assert!(window.find("popup-menu").visible(), "menu dots tidak terbuka"));
+}

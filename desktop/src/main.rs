@@ -7,6 +7,7 @@ mod board;
 mod dates;
 mod dialogs;
 mod env;
+mod menu;
 mod parts;
 mod settings;
 mod state;
