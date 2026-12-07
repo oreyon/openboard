@@ -24,6 +24,7 @@ mod parts;
 mod pickers;
 mod project_form;
 mod settings;
+mod settings_dialog;
 mod shortcuts;
 mod sidebar;
 mod state;

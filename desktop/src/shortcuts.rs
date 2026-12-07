@@ -20,6 +20,7 @@ actions!(
         NewProjectForm,
         ExportAll,
         ImportFile,
+        OpenSettings,
         Project1,
         Project2,
         Project3,
@@ -50,6 +51,7 @@ pub fn init(cx: &mut App) {
             KeyBinding::new("ctrl-shift-n", NewProjectForm, c),
             KeyBinding::new("ctrl-shift-e", ExportAll, c),
             KeyBinding::new("ctrl-shift-i", ImportFile, c),
+            KeyBinding::new("ctrl-,", OpenSettings, c),
             KeyBinding::new("alt-1", Project1, c),
             KeyBinding::new("alt-2", Project2, c),
             KeyBinding::new("alt-3", Project3, c),
@@ -101,6 +103,11 @@ pub fn handlers(root: Div, cx: &mut Context<Workspace>) -> Div {
     let root = root.on_action(cx.listener(|this, _: &ImportFile, window, cx| {
         if !this.blocked() {
             this.import(window, cx);
+        }
+    }));
+    let root = root.on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+        if !this.blocked() {
+            this.open_settings(window, cx);
         }
     }));
     let root = on::<Project1>(root, cx, |w, cx| w.open_nth_project(0, cx));

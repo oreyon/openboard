@@ -1,11 +1,12 @@
 //! Sidebar: satu project sekaligus, tab-nya, Pinned, Modules, Labels, lalu dot project di bawah.
-//! Port dari `linux/src/sidebar.rs`. Tombol Search, Settings, dan New project menyusul di F4
+//! Port dari `linux/src/sidebar.rs`. Tombol Search menyusul di F4
 //! bersama dialognya, supaya tidak ada tombol mati.
 
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::*;
 use openboard_core::{PinKind, Project};
 
+use crate::assets;
 use crate::menu::{self, MenuItem};
 use crate::parts;
 use crate::pickers::IconTarget;
@@ -199,11 +200,22 @@ pub fn sidebar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Worksp
         .text_color(fg.rgba())
         .child(
             div()
+                .flex()
+                .items_center()
+                .gap_2()
                 .px(px(8.0))
                 .pt(px(8.0))
                 .pb(px(8.0))
                 .font_weight(FontWeight::BOLD)
                 .text_size(px(14.0))
+                .child(
+                    div()
+                        .id("app-logo")
+                        .flex_none()
+                        .size(px(20.0))
+                        .child(img(assets::app_icon_path(&workspace.settings.icon)).size(px(20.0)))
+                        .test_support(),
+                )
                 .child("OpenBoard"),
         )
         .child(
@@ -323,13 +335,17 @@ fn project_dots(workspace: &Workspace, palette: &Palette, cx: &mut Context<Works
         .tooltip(|window, cx| Tooltip::new("New project (Ctrl Shift N)").build(window, cx))
         .on_click(cx.listener(|this, _, window, cx| this.open_project_form(None, window, cx)))
         .test_support();
+    // Selebar tombol plus, jadi dot tetap di tengah.
+    let gear = parts::icon_button("settings", "gear", fg)
+        .tooltip(|window, cx| Tooltip::new("Settings (Ctrl ,)").build(window, cx))
+        .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
+        .test_support();
     div()
         .flex()
         .flex_none()
         .items_center()
         .pt_2()
-        // Tempat tombol gear (F4.9), selebar tombol plus supaya dot tetap di tengah.
-        .child(div().w(px(24.0)).flex_none())
+        .child(gear)
         .child(div().flex_1().min_w(px(0.0)).flex().flex_wrap().justify_center().gap_1().children(dots))
         .child(add)
 }

@@ -3105,3 +3105,77 @@ fn backup_once_a_day_keeps_fourteen(cx: &mut TestAppContext) {
     assert!(today.exists());
     std::fs::remove_dir_all(folder).ok();
 }
+
+#[gpui_kit::test]
+fn settings_appearance_and_accent(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, cx| window.press("ctrl-,", cx));
+    step(cx, handle, |window, _| assert!(window.find("settings-appearance").visible(), "Settings tidak terbuka"));
+    // Item ketiga: Dark.
+    pick(cx, handle, "settings-appearance".into(), 3);
+    assert_eq!(cx.update(|cx| workspace.read(cx).settings.appearance), 2);
+    step(cx, handle, |window, cx| window.click("settings-accent-pink", cx));
+    assert_eq!(cx.update(|cx| workspace.read(cx).settings.accent.clone()), "pink");
+    // Langsung berlaku dan dialog tetap terbuka; Escape menutupnya.
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    step(cx, handle, |window, _| assert!(window.try_find("settings-appearance").is_none()));
+}
+
+#[gpui_kit::test]
+fn settings_app_icon_changes_logo(cx: &mut TestAppContext) {
+    let folder = temp_folder("icon");
+    let path = folder.join("settings");
+    let store = ProjectStore::open(":memory:".into()).expect("store memory");
+    store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    let options = Options { settings_path: Some(path.clone()), ..options() };
+    let (handle, workspace) = open_with(cx, store, options, 3000.0, 1000.0);
+    step(cx, handle, |window, _| assert!(window.find("app-logo").visible()));
+    let logo =
+        |cx: &mut TestAppContext| cx.update(|cx| crate::assets::app_icon_path(&workspace.read(cx).settings.icon));
+    assert_eq!(logo(cx).as_ref(), "app-icon/columns-dark.png");
+    step(cx, handle, |window, cx| window.click("settings", cx));
+    // Item kedua: checklist-light.
+    pick(cx, handle, "settings-icon".into(), 2);
+    assert_eq!(logo(cx).as_ref(), "app-icon/checklist-light.png");
+    assert!(read_json(&path).contains("icon=checklist-light"));
+    step(cx, handle, |window, _| assert!(window.find("app-logo").visible()));
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[gpui_kit::test]
+fn settings_exports_and_imports(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let folder = temp_folder("settings-data");
+    let path = folder.join("semua.json");
+    step(cx, handle, |window, cx| window.press("ctrl-,", cx));
+    step(cx, handle, |window, cx| window.click("settings-export", cx));
+    cx.simulate_new_path_selection(|_| Some(path.clone()));
+    cx.run_until_parked();
+    assert_eq!(exported_names(&path), all_names(&workspace, cx));
+    let source = import_source(&folder);
+    step(cx, handle, |window, cx| window.click("settings-import", cx));
+    cx.simulate_path_prompt_response(|_| Some(vec![source]));
+    cx.run_until_parked();
+    step(cx, handle, |window, cx| window.click("choice-0", cx));
+    assert!(all_names(&workspace, cx).contains(&"Dari file".to_string()));
+    std::fs::remove_dir_all(folder).ok();
+}
+
+#[gpui_kit::test]
+fn settings_restores_archived_project(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let id = cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let id = ws.projects[1].id.clone();
+            ws.act(ws.store.set_project_archived(id.clone(), true), cx);
+            id
+        })
+    });
+    step(cx, handle, |window, cx| window.press("ctrl-,", cx));
+    step(cx, handle, |window, cx| window.click(name("settings-restore", &id), cx));
+    step(cx, handle, |window, _| {
+        assert!(window.try_find(name("settings-restore", &id)).is_none(), "baris masih ada");
+        assert!(window.find("settings-appearance").visible(), "Settings tertutup");
+    });
+    assert!(cx.update(|cx| workspace.read(cx).projects.iter().any(|p| p.id == id)));
+}

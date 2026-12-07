@@ -11,6 +11,67 @@ use crate::phosphor;
 const PROJECT: &str = "project-icon/";
 /// Awalan path icon UI: `ob/<nama>.svg`.
 const UI: &str = "ob/";
+/// Awalan path icon app: `app-icon/<nama>.png`.
+const APP: &str = "app-icon/";
+
+macro_rules! app_icons {
+    ($($name:literal),* $(,)?) => {
+        /// Icon app yang bisa dipilih di Settings, sama dengan `linux/src/assets.rs`.
+        pub const APP_ICONS: &[(&str, &[u8])] =
+            &[$(($name, include_bytes!(concat!("../../site/shared/icons/", $name, ".png")))),*];
+    };
+}
+app_icons!(
+    "checklist-dark",
+    "checklist-light",
+    "checkmark-dark",
+    "checkmark-light",
+    "columns-dark",
+    "columns-light",
+    "cycle-dark",
+    "cycle-light",
+    "focus-dark",
+    "focus-light",
+    "forward-dark",
+    "forward-light",
+    "modules-dark",
+    "modules-light",
+    "progress-dark",
+    "progress-light",
+    "roadmap-dark",
+    "roadmap-light",
+    "stack-dark",
+    "stack-light",
+);
+pub const DEFAULT_ICON: &str = "columns-dark";
+
+/// Nama icon app yang dipakai: setting kosong atau tak dikenal jadi default.
+pub fn app_icon_name(setting: &str) -> &'static str {
+    APP_ICONS.iter().find(|(name, _)| *name == setting).map_or(DEFAULT_ICON, |(name, _)| name)
+}
+
+/// Path asset PNG icon app untuk setting `icon`.
+pub fn app_icon_path(setting: &str) -> SharedString {
+    format!("{APP}{}.png", app_icon_name(setting)).into()
+}
+
+/// Tempat launcher mencari icon app. Hanya Linux: di Windows file itu tidak dibaca siapa pun.
+#[cfg(all(target_os = "linux", not(test)))]
+pub fn write_launcher_icon(name: &str) -> std::result::Result<(), String> {
+    use std::path::PathBuf;
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
+    let Some(data) = data else { return Ok(()) };
+    let folder = data.join("icons/hicolor/256x256/apps");
+    let path = folder.join("io.github.igorsyrbu.OpenBoard.png");
+    let name = app_icon_name(name);
+    let Some((_, bytes)) = APP_ICONS.iter().find(|(n, _)| *n == name) else { return Ok(()) };
+    std::fs::create_dir_all(&folder)
+        .and_then(|_| std::fs::write(&path, bytes))
+        .map_err(|error| format!("Couldn't write {}: {error}", path.display()))
+}
 
 pub struct AppAssets {
     kit: gpui_kit::assets::Assets,
@@ -38,6 +99,9 @@ impl AssetSource for AppAssets {
                 );
                 Cow::Owned(svg.into_bytes())
             }));
+        }
+        if let Some(name) = path.strip_prefix(APP).and_then(|p| p.strip_suffix(".png")) {
+            return Ok(APP_ICONS.iter().find(|(n, _)| *n == name).map(|(_, png)| Cow::Borrowed(*png)));
         }
         self.kit.load(path)
     }
@@ -101,6 +165,9 @@ fn ui_icon(name: &str) -> Option<&'static str> {
             r##"<g fill="#000" stroke="none"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></g>"##
         }
         "close" => r#"<path d="M4 4l8 8M12 4l-8 8"/>"#,
+        "gear" => {
+            r#"<circle cx="8" cy="8" r="4.2"/><circle cx="8" cy="8" r="1.6"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.6 3.6 5 5M11 11l1.4 1.4M12.4 3.6 11 5M5 11l-1.4 1.4"/>"#
+        }
         "chevron" => r#"<path d="M6 4l4 4-4 4"/>"#,
         "back" => r#"<path d="M10 4l-4 4 4 4"/>"#,
         "kanban" => r#"<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.2 3v10M9.8 3v10"/>"#,
@@ -122,7 +189,8 @@ fn ui_icon(name: &str) -> Option<&'static str> {
 
 /// Semua nama icon UI; dipakai test supaya tiap nama punya SVG.
 #[cfg(test)]
-pub const UI_ICONS: [&str; 25] = [
+pub const UI_ICONS: [&str; 26] = [
+    "gear",
     "home",
     "grid",
     "layers",
@@ -165,6 +233,19 @@ mod tests {
         assert!(assets.load(&ui_path("home")).unwrap().is_some());
         assert!(is_emoji("🚀"));
         assert!(!is_emoji("star.fill"));
+    }
+
+    #[test]
+    fn app_icons_resolve() {
+        let assets = AppAssets::new();
+        for (name, _) in APP_ICONS {
+            let png = assets.load(&app_icon_path(name)).unwrap().unwrap();
+            assert!(png.starts_with(b"\x89PNG"), "{name}");
+        }
+        assert_eq!(APP_ICONS.len(), 20);
+        assert_eq!(app_icon_name(""), DEFAULT_ICON);
+        assert_eq!(app_icon_name("tidak-ada"), DEFAULT_ICON);
+        assert_eq!(app_icon_name("stack-light"), "stack-light");
     }
 
     #[test]

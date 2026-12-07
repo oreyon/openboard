@@ -7,10 +7,12 @@ use std::rc::Rc;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
+use openboard_core::Project;
 
 use crate::forms::{self, TaskForm};
 use crate::parts;
 use crate::project_form::{self, ProjectForm};
+use crate::settings_dialog;
 use crate::theme::{Palette, Rgb};
 use crate::workspace::Workspace;
 
@@ -60,6 +62,11 @@ pub enum Dialog {
     },
     NewTask(Box<TaskForm>),
     Project(Box<ProjectForm>),
+    /// Daftar project archived dibaca saat dibuka dan setelah Restore.
+    Settings {
+        archived: Vec<Project>,
+        focus: FocusHandle,
+    },
 }
 
 impl Dialog {
@@ -67,7 +74,9 @@ impl Dialog {
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
         match self {
             Dialog::Prompt { input, .. } => input.read(cx).focus_handle(cx),
-            Dialog::Confirm { focus, .. } | Dialog::Choice { focus, .. } => focus.clone(),
+            Dialog::Confirm { focus, .. } | Dialog::Choice { focus, .. } | Dialog::Settings { focus, .. } => {
+                focus.clone()
+            }
             Dialog::NewTask(form) => form.title.read(cx).focus_handle(cx),
             Dialog::Project(form) => form.name.read(cx).focus_handle(cx),
         }
@@ -231,7 +240,8 @@ impl Workspace {
                 self.submit_project_form(cx);
                 return;
             }
-            None => return,
+            // Semua pilihan langsung berlaku; tidak ada yang disubmit.
+            Some(Dialog::Settings { .. }) | None => return,
         }
         if window.focused(cx) == before {
             self.refocus = true;
@@ -309,6 +319,19 @@ pub fn overlays(
                 .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
                 .child(project_form::project_form(form, palette, cx))
                 .child(buttons(palette, form.action(), cx));
+            out.push(backdrop("dialog-backdrop", panel(palette, 440.0, body)).into_any_element());
+        }
+        Some(Dialog::Settings { archived, focus }) => {
+            let close = parts::pill("dialog-cancel", "Close", palette.page_fg, false)
+                .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)))
+                .test_support();
+            let body = div()
+                .id("dialog")
+                .key_context(CONTEXT)
+                .track_focus(focus)
+                .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
+                .child(settings_dialog::settings_dialog(workspace, archived, palette, cx))
+                .child(div().flex().justify_end().mt_4().child(close));
             out.push(backdrop("dialog-backdrop", panel(palette, 440.0, body)).into_any_element());
         }
         None => {}
