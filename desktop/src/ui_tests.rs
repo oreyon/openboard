@@ -2465,6 +2465,12 @@ fn new_item_form_cancels(cx: &mut TestAppContext) {
     });
     step(cx, handle, |window, cx| window.press("escape", cx));
     assert!(!form_open(&workspace, cx), "Escape dari notes tidak menutup form");
+
+    // Setelah memilih dari dropdown, Escape tetap menutup form.
+    step(cx, handle, |window, cx| window.press("ctrl-n", cx));
+    pick(cx, handle, "form-kind".into(), 1);
+    step(cx, handle, |window, cx| window.press("escape", cx));
+    assert!(!form_open(&workspace, cx), "Escape setelah dropdown tidak menutup form");
     assert_eq!(selected(cx).as_deref(), Some(task.as_str()), "panel task ikut tertutup");
     assert_eq!(task_count(&workspace, cx), before);
 
