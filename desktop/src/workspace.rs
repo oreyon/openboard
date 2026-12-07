@@ -16,6 +16,7 @@ use crate::assets;
 use crate::board;
 use crate::dates::Clock;
 use crate::env::{self, Appearance, Options};
+use crate::parts;
 use crate::settings::Settings;
 use crate::state::{Filter, View};
 use crate::theme::{Palette, Rgb};
@@ -411,7 +412,7 @@ impl Workspace {
         });
         let labels = self.labels.iter().map(|label| {
             let dot =
-                div().size(px(9.0)).flex_none().rounded_full().bg(board::color(&label.color, palette.side_dark).rgba());
+                div().size(px(9.0)).flex_none().rounded_full().bg(parts::color(&label.color, palette.side_dark).rgba());
             item_row(dot.into_any_element(), label.name.clone())
         });
         let mut lists = div().id("sidebar-lists").flex_1().min_h(px(0.0)).overflow_y_scroll().flex().flex_col();
@@ -445,14 +446,8 @@ impl Workspace {
             let inner: AnyElement = if !current {
                 let tint = if project.color.is_empty() { fg } else { Rgb::token(&project.color, palette.side_dark) };
                 div().size(px(8.0)).rounded_full().bg(tint.alpha(0.7)).into_any_element()
-            } else if assets::is_emoji(&project.icon) {
-                div().text_size(px(15.0)).child(project.icon.clone()).into_any_element()
             } else {
-                svg()
-                    .path(assets::project_icon_path(&project.icon))
-                    .size(px(16.0))
-                    .text_color(fg.rgba())
-                    .into_any_element()
+                parts::project_tile(project, 16.0, fg.rgba())
             };
             let id = project.id.clone();
             let dot = div()

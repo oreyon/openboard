@@ -3,19 +3,14 @@
 
 use gpui_kit::component::input::{Escape, Input};
 use gpui_kit::*;
-use openboard_core::{Lane, Priority, TaskItem, TaskKind, TaskStatus};
+use openboard_core::{Lane, TaskItem};
 
-use crate::assets;
 use crate::dates;
-use crate::theme::{Palette, Rgb};
+use crate::parts::{self, chip};
+use crate::theme::Palette;
 use crate::workspace::{DraggedCard, Workspace};
 
 const LANE_WIDTH: f32 = 304.0;
-
-/// Warna label atau project: token sistem (`indigo`) atau `#RRGGBB`.
-pub fn color(text: &str, dark: bool) -> Rgb {
-    if text.starts_with('#') { Rgb::hex(text).unwrap_or_else(|| Rgb::token("", dark)) } else { Rgb::token(text, dark) }
-}
 
 pub fn board(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> impl IntoElement {
     let key = workspace.project().map(|p| p.key.clone()).unwrap_or_default();
@@ -36,7 +31,6 @@ fn lane_column(
     tasks: &[&TaskItem],
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    let dim = palette.page_fg.alpha(0.55);
     let header = div()
         .flex()
         .flex_none()
@@ -44,17 +38,9 @@ fn lane_column(
         .gap_2()
         .px_1()
         .pb_2()
-        .child(status_icon(lane.status, palette.dark))
+        .child(parts::status_icon(lane.status, palette.dark))
         .child(div().font_weight(FontWeight::SEMIBOLD).truncate().child(lane.name.clone()))
-        .child(
-            div()
-                .px_1p5()
-                .rounded_full()
-                .bg(palette.page_fg.alpha(0.08))
-                .text_size(px(11.0))
-                .text_color(dim)
-                .child(tasks.len().to_string()),
-        );
+        .child(parts::badge(tasks.len(), palette.page_fg));
     let cards = tasks.iter().map(|task| card(workspace, palette, key, task));
     // Bounds card dicatat tiap prepaint (sudah termasuk offset scroll lane) untuk menghitung posisi drop.
     let ids: Vec<String> = tasks.iter().map(|t| t.id.clone()).collect();
@@ -156,42 +142,30 @@ impl Render for CardPreview {
 fn card(workspace: &Workspace, palette: &Palette, key: &str, task: &TaskItem) -> impl IntoElement {
     let dark = palette.dark;
     let dim = palette.page_fg.alpha(0.55);
-    let (kind_icon, kind_color) = match task.kind {
-        TaskKind::Task => ("kind-task", "blue"),
-        TaskKind::Bug => ("kind-bug", "red"),
-        TaskKind::Feature => ("kind-feature", "indigo"),
-        TaskKind::Improvement => ("kind-improvement", "green"),
-    };
     let top = div()
         .flex()
         .items_center()
         .gap_1p5()
         .text_size(px(11.0))
         .text_color(dim)
-        .child(
-            svg()
-                .path(assets::ui_path(kind_icon))
-                .size(px(14.0))
-                .flex_none()
-                .text_color(Rgb::token(kind_color, dark).rgba()),
-        )
+        .child(parts::kind_icon(task.kind, 14.0, dark))
         .child(format!("{key}-{}", task.number));
 
     let mut chips: Vec<AnyElement> = Vec::new();
-    if let Some(bars) = priority_bars(task.priority, palette) {
-        chips.push(chip(palette).child(bars).into_any_element());
+    if let Some(bars) = parts::priority_bars(task.priority, palette) {
+        chips.push(chip(palette, None).child(bars).into_any_element());
     }
     for label in workspace.labels.iter().filter(|l| task.label_ids.contains(&l.id)) {
-        let dot = div().size(px(7.0)).rounded_full().bg(color(&label.color, dark).rgba());
-        chips.push(chip(palette).child(dot).child(label.name.clone()).into_any_element());
+        let dot = div().size(px(7.0)).rounded_full().bg(parts::color(&label.color, dark).rgba());
+        chips.push(chip(palette, None).child(dot).child(label.name.clone()).into_any_element());
     }
     if let Some(module) = task.module_id.as_ref().and_then(|id| workspace.modules.iter().find(|m| &m.id == id)) {
-        let icon = svg().path(assets::ui_path("cube")).size(px(11.0)).text_color(dim);
-        chips.push(chip(palette).child(icon).child(module.name.clone()).into_any_element());
+        let icon = parts::icon("cube", 11.0, dim);
+        chips.push(chip(palette, None).child(icon).child(module.name.clone()).into_any_element());
     }
     if let Some(due) = task.due_date.as_deref().and_then(dates::short_date) {
-        let icon = svg().path(assets::ui_path("calendar")).size(px(11.0)).text_color(dim);
-        chips.push(chip(palette).child(icon).child(due).into_any_element());
+        let icon = parts::icon("calendar", 11.0, dim);
+        chips.push(chip(palette, None).child(icon).child(due).into_any_element());
     }
 
     let body = div()
@@ -214,79 +188,4 @@ fn card(workspace: &Workspace, palette: &Palette, key: &str, task: &TaskItem) ->
         .child(div().font_weight(FontWeight::SEMIBOLD).text_size(px(14.0)).child(task.title.clone()));
     let body = if chips.is_empty() { body } else { body.child(div().flex().flex_wrap().gap_1().children(chips)) };
     body.test_support()
-}
-
-fn chip(palette: &Palette) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap_1()
-        .h(px(20.0))
-        .px_1p5()
-        .rounded_md()
-        .border_1()
-        .border_color(palette.border)
-        .text_size(px(11.0))
-        .text_color(palette.page_fg.alpha(0.75))
-}
-
-/// Tiga bar sinyal; urgent jadi kotak merah dengan tanda seru. `None` untuk tanpa priority.
-fn priority_bars(priority: Priority, palette: &Palette) -> Option<AnyElement> {
-    let level = match priority {
-        Priority::NoPriority => return None,
-        Priority::Low => 1,
-        Priority::Medium => 2,
-        Priority::High => 3,
-        Priority::Urgent => {
-            let red = Rgb::token("red", palette.dark);
-            return Some(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .size(px(12.0))
-                    .rounded_sm()
-                    .bg(red.rgba())
-                    .text_size(px(10.0))
-                    .font_weight(FontWeight::BOLD)
-                    .text_color(Rgb::gray(1.0).rgba())
-                    .child("!")
-                    .into_any_element(),
-            );
-        }
-    };
-    let fg = palette.page_fg;
-    let bars = (1..=3).map(|i| {
-        let alpha = if i <= level { 0.8 } else { 0.2 };
-        div().w(px(3.0)).h(px(3.0 + 3.0 * i as f32)).rounded_sm().bg(fg.alpha(alpha))
-    });
-    Some(div().flex().items_end().gap(px(1.5)).h(px(12.0)).children(bars).into_any_element())
-}
-
-/// Icon status lane: lingkaran putus-putus untuk Backlog, lingkaran untuk To Do,
-/// setengah isi untuk In Progress, dan centang untuk Done.
-fn status_icon(status: TaskStatus, dark: bool) -> AnyElement {
-    let ring = |token: &str| {
-        div().size(px(14.0)).flex_none().rounded_full().border_2().border_color(Rgb::token(token, dark).rgba())
-    };
-    match status {
-        TaskStatus::Backlog => ring("gray").border_dashed().into_any_element(),
-        TaskStatus::Todo => ring("gray").into_any_element(),
-        TaskStatus::Doing => ring("yellow")
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(div().size(px(6.0)).rounded_full().bg(Rgb::token("yellow", dark).rgba()))
-            .into_any_element(),
-        TaskStatus::Done => div()
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .size(px(14.0))
-            .rounded_full()
-            .bg(Rgb::token("indigo", dark).rgba())
-            .child(svg().path(assets::ui_path("check")).size(px(10.0)).text_color(Rgb::gray(1.0).rgba()))
-            .into_any_element(),
-    }
 }

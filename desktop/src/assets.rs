@@ -94,9 +94,55 @@ fn ui_icon(name: &str) -> Option<&'static str> {
         }
         "kind-feature" => r#"<path d="M8 1.8l1.6 4.6L14.2 8l-4.6 1.6L8 14.2l-1.6-4.6L1.8 8l4.6-1.6z"/>"#,
         "kind-improvement" => r#"<circle cx="8" cy="8" r="6"/><path d="M8 11V5M5.5 7.5 8 5l2.5 2.5"/>"#,
+        "plus" => r#"<path d="M8 3v10M3 8h10"/>"#,
+        "dots" => {
+            r##"<g fill="#000" stroke="none"><circle cx="3.5" cy="8" r="1.2"/><circle cx="8" cy="8" r="1.2"/><circle cx="12.5" cy="8" r="1.2"/></g>"##
+        }
+        "close" => r#"<path d="M4 4l8 8M12 4l-8 8"/>"#,
+        "chevron" => r#"<path d="M6 4l4 4-4 4"/>"#,
+        "kanban" => r#"<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6.2 3v10M9.8 3v10"/>"#,
+        "list" => {
+            r##"<g fill="#000" stroke="none"><circle cx="3" cy="4.5" r="1"/><circle cx="3" cy="8" r="1"/><circle cx="3" cy="11.5" r="1"/></g><path d="M6 4.5h7.5M6 8h7.5M6 11.5h7.5"/>"##
+        }
+        "archive" => r#"<rect x="2" y="3" width="12" height="3" rx="0.8"/><path d="M3 6v7h10V6M6.5 9h3"/>"#,
+        "alert" => {
+            r##"<circle cx="8" cy="8" r="5.8"/><path d="M8 5v3.6"/><circle cx="8" cy="10.8" r="0.8" fill="#000" stroke="none"/>"##
+        }
+        "filter" => r#"<path d="M3 5h10M5 8h6M7 11h2"/>"#,
+        "sliders" => {
+            r#"<path d="M2.5 4.5h2.1M7.4 4.5h6.1M2.5 8h6.6M11.9 8h1.6M2.5 11.5h1.1M6.4 11.5h7.1"/><circle cx="6" cy="4.5" r="1.4"/><circle cx="10.5" cy="8" r="1.4"/><circle cx="5" cy="11.5" r="1.4"/>"#
+        }
+        "half" => r##"<circle cx="8" cy="8" r="5.8"/><path d="M8 2.2a5.8 5.8 0 0 1 0 11.6z" fill="#000"/>"##,
         _ => return None,
     })
 }
+
+/// Semua nama icon UI; dipakai test supaya tiap nama punya SVG.
+#[cfg(test)]
+pub const UI_ICONS: [&str; 22] = [
+    "home",
+    "grid",
+    "layers",
+    "cube",
+    "tag",
+    "calendar",
+    "check",
+    "kind-task",
+    "kind-bug",
+    "kind-feature",
+    "kind-improvement",
+    "plus",
+    "dots",
+    "close",
+    "chevron",
+    "kanban",
+    "list",
+    "archive",
+    "alert",
+    "filter",
+    "sliders",
+    "half",
+];
 
 #[cfg(test)]
 mod tests {
@@ -113,5 +159,18 @@ mod tests {
         assert!(assets.load(&ui_path("home")).unwrap().is_some());
         assert!(is_emoji("🚀"));
         assert!(!is_emoji("star.fill"));
+    }
+
+    #[test]
+    fn icons_resolve() {
+        let assets = AppAssets::new();
+        for name in UI_ICONS {
+            let svg = assets.load(&ui_path(name)).unwrap().unwrap_or_else(|| panic!("icon {name} tidak ada"));
+            let text = String::from_utf8_lossy(&svg).into_owned();
+            // SVG harus bisa di-parse renderer (gpui memakai usvg) dan tidak kosong.
+            let tree = usvg::Tree::from_str(&text, &usvg::Options::default()).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert!(tree.root().has_children(), "{name}");
+        }
+        assert!(assets.load(&ui_path("tidak-ada")).unwrap().is_none());
     }
 }

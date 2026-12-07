@@ -6,6 +6,7 @@ mod assets;
 mod board;
 mod dates;
 mod env;
+mod parts;
 mod settings;
 mod state;
 mod theme;

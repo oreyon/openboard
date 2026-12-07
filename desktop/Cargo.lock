@@ -5279,6 +5279,7 @@ dependencies = [
  "gpui-kit",
  "jiff",
  "openboard-core",
+ "usvg",
 ]
 
 [[package]]
