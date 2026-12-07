@@ -971,7 +971,10 @@ impl Element for NotesElement {
             }
             if offset != scroll.offset() {
                 scroll.set_offset(offset);
-                window.refresh();
+                // `window.refresh()` tidak berbuat apa-apa selama paint, jadi offset baru baru
+                // tampil di frame berikutnya (kedip caret, 530 ms). Notify setelah frame ini
+                // selesai meminta frame baru segera.
+                cx.defer(move |cx| editor.update(cx, |_, cx| cx.notify()));
             }
         }
     }

@@ -184,6 +184,9 @@ impl Workspace {
                 T::default()
             })
         }
+        // Versi dibaca sebelum query lain: tulisan yang masuk di tengah reload terlihat
+        // sebagai versi baru oleh polling berikutnya, bukan dianggap sudah terbaca.
+        self.version = self.store.data_version().unwrap_or(0);
         let mut first_error: Option<String> = None;
         let e = &mut first_error;
         self.projects = read(e, "projects", self.store.projects(false));
@@ -203,7 +206,6 @@ impl Workspace {
         self.modules = read(e, "modules", self.store.modules(pid.clone()));
         self.pins = read(e, "pins", self.store.pins(pid.clone()));
         self.archived = read(e, "archived work items", self.store.archived_tasks(pid));
-        self.version = self.store.data_version().unwrap_or(0);
         if let Some(id) = &self.selected
             && !self.tasks.iter().any(|t| &t.id == id)
         {
@@ -392,6 +394,11 @@ impl Workspace {
                 }
             }
         }));
+    }
+
+    /// Koneksi lain (agent) menulis sejak reload terakhir.
+    pub fn store_changed(&self) -> bool {
+        self.store.data_version().is_ok_and(|version| version != self.version)
     }
 
     fn poll(&mut self, cx: &mut Context<Self>) {

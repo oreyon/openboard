@@ -210,6 +210,12 @@ impl Workspace {
     /// Ubah task yang tersimpan, dibaca saat ini, bukan salinan saat panel dibuat, supaya dua
     /// field yang disimpan berurutan tidak saling membatalkan. Menulis hanya bila beda.
     pub fn edit_task(&mut self, id: &str, change: impl FnOnce(&mut TaskItem), cx: &mut Context<Self>) -> bool {
+        // Tulisan agent yang belum terbaca polling dibaca dulu; tanpa ini `update_task` menulis
+        // field lain dari cache lama dan edit agent tertimpa.
+        if self.store_changed() {
+            self.reload();
+            cx.notify();
+        }
         let Some(mut task) = self.tasks.iter().find(|t| t.id == id).cloned() else { return false };
         let before = task.clone();
         change(&mut task);

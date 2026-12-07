@@ -1411,6 +1411,41 @@ fn panel_keeps_agent_edit(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| notes.read(cx).text().to_string()), "Notes agent 2");
 }
 
+/// Agent menulis title lewat koneksi lain dan polling belum jalan; user lalu menyimpan notes.
+/// `edit_task` harus membaca tulisan agent dulu, bukan menulis title lama dari cache.
+#[gpui_kit::test]
+fn panel_keeps_unpolled_agent_edit(cx: &mut TestAppContext) {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let folder = std::env::temp_dir().join(format!("openboard-desktop-unpolled-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let path = folder.join("store.sqlite").to_string_lossy().to_string();
+    let store = ProjectStore::open(path.clone()).expect("store file");
+    store.import_json(SAMPLE.into(), ImportMode::Replace).expect("import sample");
+    let (handle, workspace) = open_with(cx, store, options(), 3000.0, 1000.0);
+    let (card, _) = two_cards(&workspace, cx);
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.input("Notes user", cx));
+    let agent = ProjectStore::open(path).expect("koneksi kedua");
+    let mut task = cx.update(|cx| workspace.read(cx).tasks.iter().find(|t| t.id == card).unwrap().clone());
+    task.title = "Title agent".into();
+    agent.update_task(task).unwrap();
+    cx.update(|cx| {
+        let cached = workspace.read(cx).tasks.iter().find(|t| t.id == card).unwrap().title.clone();
+        assert_ne!(cached, "Title agent", "cache sudah ter-reload, test tidak menguji apa-apa");
+    });
+
+    blur(cx, handle, &workspace);
+    let pid = cx.update(|cx| workspace.read(cx).pid.clone());
+    let stored = agent.tasks(pid).unwrap().into_iter().find(|t| t.id == card).unwrap();
+    assert_eq!(stored.title, "Title agent");
+    assert_eq!(stored.notes, "Notes user");
+    drop(agent);
+    drop(workspace);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
 #[gpui_kit::test]
 fn panel_compact_escape(cx: &mut TestAppContext) {
     let (handle, workspace) = open_sized(cx, 1000.0, 800.0);
