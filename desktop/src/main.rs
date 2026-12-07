@@ -4,17 +4,18 @@
 
 mod assets;
 mod board;
-// Model teks editor notes, dipakai editor Markdown di F3.5.
+// Model teks editor notes; sebagian API (mouse, clipboard) baru dipakai di F3.6.
 #[allow(dead_code)]
 mod buffer;
 mod dates;
 mod dialogs;
 mod env;
 mod grain;
-// Parser Markdown dipakai editor notes di F3.5.
+// Parser Markdown editor notes; sebagian API baru dipakai di F3.6.
 #[allow(dead_code)]
 mod markdown;
 mod menu;
+mod notes;
 mod pages;
 mod panel;
 mod parts;
@@ -66,6 +67,7 @@ fn main() -> ExitCode {
             gpui_kit::init(cx);
             dialogs::init(cx);
             panel::init(cx);
+            notes::init(cx);
             let family = load_font(cx);
             Theme::update(cx, |theme| theme.font_family = family.clone());
 

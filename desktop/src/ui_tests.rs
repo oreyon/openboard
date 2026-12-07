@@ -1,6 +1,7 @@
 //! UI test headless: store `:memory:` berisi `samples/sample-data.json`, window lebar supaya
 //! semua lane muat tanpa scroll.
 
+use gpui_kit::Focusable as _;
 use gpui_kit::test::{TestInput, TestWindowExt};
 use gpui_kit::{
     AnyWindowHandle, AppContext, Bounds, ElementId, ElementInputHandler, Entity, Point, ScrollDelta, TestAppContext,
@@ -45,6 +46,7 @@ fn open_with(
     cx.update(gpui_kit::init);
     cx.update(crate::dialogs::init);
     cx.update(crate::panel::init);
+    cx.update(crate::notes::init);
     let (window, workspace) = cx.update(|cx| {
         let bounds = Bounds { origin: Point::default(), size: size(px(width), px(height)) };
         let window_options =
@@ -1212,7 +1214,7 @@ fn two_cards(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> (String,
     })
 }
 
-type PanelStates = (Entity<gpui_kit::component::input::InputState>, Entity<gpui_kit::component::input::TextareaState>);
+type PanelStates = (Entity<gpui_kit::component::input::InputState>, Entity<crate::notes::NotesEditor>);
 
 fn panel_states(workspace: &Entity<Workspace>, cx: &mut TestAppContext) -> PanelStates {
     cx.update(|cx| {
@@ -1236,7 +1238,7 @@ fn focus_notes(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Ent
     step(cx, handle, |window, cx| {
         notes.update(cx, |state, cx| {
             state.focus(window, cx);
-            state.select_all(window, cx);
+            state.select_all(cx);
         })
     });
 }
@@ -1390,7 +1392,7 @@ fn panel_keeps_agent_edit(cx: &mut TestAppContext) {
     step(cx, handle, |_, _| {});
     // Title belum diubah user: ikut store. Notes sedang diubah: tetap isi user.
     assert_eq!(cx.update(|cx| title.read(cx).value().to_string()), "Title agent");
-    assert_eq!(cx.update(|cx| notes.read(cx).value().to_string()), "Notes user");
+    assert_eq!(cx.update(|cx| notes.read(cx).text().to_string()), "Notes user");
 
     // Blur notes: notes user menang, title agent tidak tertimpa.
     blur(cx, handle, &workspace);
@@ -1406,7 +1408,7 @@ fn panel_keeps_agent_edit(cx: &mut TestAppContext) {
     let stored = stored_task(&workspace, cx, &card).unwrap();
     assert_eq!(stored.title, "Title agent 2");
     assert_eq!(stored.notes, "Notes agent 2");
-    assert_eq!(cx.update(|cx| notes.read(cx).value().to_string()), "Notes agent 2");
+    assert_eq!(cx.update(|cx| notes.read(cx).text().to_string()), "Notes agent 2");
 }
 
 #[gpui_kit::test]
@@ -1620,4 +1622,143 @@ fn panel_shows_history(cx: &mut TestAppContext) {
     let shown = cx.update(|cx| workspace.read(cx).history.clone());
     assert_eq!(shown.first().map(|c| c.field.as_str()), Some("priority"));
     assert_eq!(shown.len(), stored.len());
+}
+
+// ---- Editor notes (F3.5) ----
+
+const NOTES_SAMPLE: &str = "# Judul\nParagraf **tebal** dan *miring*\n- [ ] tugas\n`kode`";
+
+/// Tulis notes langsung ke store (seperti agent), lalu buka panel card itu.
+fn open_notes(cx: &mut TestAppContext, notes: &str) -> (AnyWindowHandle, Entity<Workspace>, String) {
+    let (handle, workspace) = open(cx);
+    let (card, _) = two_cards(&workspace, cx);
+    workspace.update(cx, |ws, cx| {
+        let mut task = ws.tasks.iter().find(|t| t.id == card).unwrap().clone();
+        task.notes = notes.into();
+        ws.store.update_task(task).unwrap();
+        ws.reload();
+        cx.notify();
+    });
+    step(cx, handle, |window, cx| window.click(name("card", &card), cx));
+    (handle, workspace, card)
+}
+
+/// Baris yang tampil sesuai fokus window saat ini.
+fn shown_now(
+    cx: &mut TestAppContext,
+    handle: AnyWindowHandle,
+    notes: &Entity<crate::notes::NotesEditor>,
+) -> Vec<String> {
+    step(cx, handle, |window, cx| {
+        let editor = notes.read(cx);
+        let focused = editor.focus_handle(cx).is_focused(window);
+        editor.shown(focused).into_iter().map(|l| l.text).collect()
+    })
+}
+
+fn has_mark(line: &crate::markdown::DisplayLine, range: std::ops::Range<usize>, mark: crate::markdown::Mark) -> bool {
+    line.spans.iter().any(|s| s.mark == mark && s.range.start <= range.start && s.range.end >= range.end)
+}
+
+#[gpui_kit::test]
+fn notes_show_formatted(cx: &mut TestAppContext) {
+    use crate::markdown::Mark;
+    let (handle, workspace, _) = open_notes(cx, NOTES_SAMPLE);
+    let (_, notes) = panel_states(&workspace, cx);
+    let lines = cx.update(|cx| notes.read(cx).shown(false));
+    assert_eq!(lines.len(), 4);
+    assert_eq!(lines[0].text, "Judul");
+    assert!(has_mark(&lines[0], 0..5, Mark::H1));
+    assert_eq!(lines[1].text, "Paragraf tebal dan miring");
+    assert!(has_mark(&lines[1], 9..14, Mark::Bold));
+    assert!(has_mark(&lines[1], 19..25, Mark::Italic));
+    assert!(!lines[1].text.contains('*'));
+    assert!(lines[2].text.ends_with("tugas"));
+    assert!(lines[2].spans.iter().any(|s| s.mark == Mark::Dim), "checklist tanpa Dim: {:?}", lines[2]);
+    assert_eq!(lines[3].text, "kode");
+    assert!(has_mark(&lines[3], 0..4, Mark::Code));
+
+    // Layout nyata: heading lebih tinggi dari paragraf.
+    step(cx, handle, |_, _| {});
+    let heights = cx.update(|cx| notes.read(cx).row_heights());
+    assert_eq!(heights.len(), 4, "layout belum ada");
+    assert!(heights[0] > heights[1], "H1 {:?} tidak lebih tinggi dari paragraf {:?}", heights[0], heights[1]);
+}
+
+#[gpui_kit::test]
+fn notes_caret_line_shows_marks(cx: &mut TestAppContext) {
+    let (handle, workspace, _) = open_notes(cx, NOTES_SAMPLE);
+    let (_, notes) = panel_states(&workspace, cx);
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("ctrl-home", cx));
+    let lines = shown_now(cx, handle, &notes);
+    assert_eq!(lines, ["# Judul", "Paragraf tebal dan miring", lines[2].as_str(), "kode"]);
+
+    // Pindah baris: baris caret baru tampil utuh, yang lama terformat lagi.
+    step(cx, handle, |window, cx| window.press("ctrl-end", cx));
+    let lines = shown_now(cx, handle, &notes);
+    assert_eq!(lines[0], "Judul");
+    assert_eq!(lines[3], "`kode`");
+
+    // Blur: semua terformat.
+    blur(cx, handle, &workspace);
+    let lines = shown_now(cx, handle, &notes);
+    assert_eq!(lines[0], "Judul");
+    assert_eq!(lines[1], "Paragraf tebal dan miring");
+    assert_eq!(lines[3], "kode");
+}
+
+#[gpui_kit::test]
+fn notes_typing_saves(cx: &mut TestAppContext) {
+    let (handle, workspace, card) = open_notes(cx, "lama");
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.input("Halo 👋 dunia", cx));
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    step(cx, handle, |window, cx| window.input("baris ✓ dua", cx));
+    step(cx, handle, |window, cx| window.press("tab", cx));
+    blur(cx, handle, &workspace);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().notes, "Halo 👋 dunia\nbaris ✓ dua");
+}
+
+#[gpui_kit::test]
+fn notes_ime_commits(cx: &mut TestAppContext) {
+    let (handle, workspace, card) = open_notes(cx, "");
+    let (_, notes) = panel_states(&workspace, cx);
+    focus_notes(cx, handle, &workspace);
+    let bounds = step(cx, handle, |window, _| window.find("panel-notes").bounds());
+    let handler = || ElementInputHandler::new(bounds, notes.clone());
+    step(cx, handle, |window, cx| {
+        let mut ime = TestInput::new(handler(), window);
+        ime.compose_text(None, "に", Some(1..1), cx);
+        ime.compose_text(None, "にほん", Some(3..3), cx);
+    });
+    assert!(cx.update(|cx| notes.read(cx).is_composing()));
+    // Enter saat komposisi bukan baris baru.
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    assert_eq!(cx.update(|cx| notes.read(cx).text().to_string()), "にほん");
+
+    step(cx, handle, |window, cx| TestInput::new(handler(), window).commit_text("日本", cx));
+    cx.update(|cx| {
+        assert_eq!(notes.read(cx).text(), "日本");
+        assert!(!notes.read(cx).is_composing());
+    });
+    step(cx, handle, |window, cx| window.input("語", cx));
+    blur(cx, handle, &workspace);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().notes, "日本語");
+}
+
+#[gpui_kit::test]
+fn notes_ctrl_b_wraps(cx: &mut TestAppContext) {
+    let (handle, workspace, card) = open_notes(cx, "kata");
+    let (_, notes) = panel_states(&workspace, cx);
+    focus_notes(cx, handle, &workspace);
+    step(cx, handle, |window, cx| window.press("ctrl-b", cx));
+    assert_eq!(cx.update(|cx| notes.read(cx).text().to_string()), "**kata**");
+    // Sama dengan GTK: `*` pada `**kata**` melepas satu bintang.
+    step(cx, handle, |window, cx| window.press("ctrl-i", cx));
+    assert_eq!(cx.update(|cx| notes.read(cx).text().to_string()), "*kata*");
+    step(cx, handle, |window, cx| window.press("ctrl-z", cx));
+    assert_eq!(cx.update(|cx| notes.read(cx).text().to_string()), "**kata**");
+    blur(cx, handle, &workspace);
+    assert_eq!(stored_task(&workspace, cx, &card).unwrap().notes, "**kata**");
 }

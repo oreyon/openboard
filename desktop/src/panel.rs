@@ -12,7 +12,7 @@ use gpui_kit::component::Icon;
 use gpui_kit::component::Sizable;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu;
 use gpui_kit::component::popover::Popover;
 use gpui_kit::prelude::FluentBuilder as _;
@@ -23,6 +23,7 @@ use openboard_core::{TaskChange, TaskItem};
 use crate::assets;
 use crate::dates;
 use crate::menu::{self, MenuItem};
+use crate::notes::{NotesEditor, NotesEvent};
 use crate::parts;
 use crate::theme::{Palette, Rgb};
 use crate::workspace::Workspace;
@@ -44,7 +45,7 @@ pub fn init(cx: &mut App) {
 pub struct TaskPanel {
     pub task_id: String,
     pub title: Entity<InputState>,
-    pub notes: Entity<TextareaState>,
+    pub notes: Entity<NotesEditor>,
     /// Due date sebagai teks `YYYY-MM-DD`; kosong berarti tanpa due date.
     pub due: Entity<InputState>,
     /// Title, notes, dan due date di store saat terakhir dimuat atau disimpan.
@@ -53,7 +54,7 @@ pub struct TaskPanel {
     due_seen: String,
     /// `value()` field tepat setelah diisi; beda berarti user mengubahnya.
     title_loaded: SharedString,
-    notes_loaded: SharedString,
+    notes_loaded: String,
     due_loaded: SharedString,
     /// Label yang dicentang selama popover Labels terbuka; disimpan sekali saat popover tertutup.
     labels_draft: Option<Vec<String>>,
@@ -68,7 +69,7 @@ impl TaskPanel {
     }
 
     pub fn notes_changed(&self, cx: &App) -> bool {
-        self.notes.read(cx).value() != self.notes_loaded
+        self.notes.read(cx).text() != self.notes_loaded
     }
 
     pub fn due_changed(&self, cx: &App) -> bool {
@@ -129,7 +130,7 @@ impl Workspace {
         if self.panel.as_ref().is_none_or(|p| p.task_id != task.id) {
             let panel = self.new_panel(&task, window, cx);
             if std::mem::take(&mut self.focus_notes) {
-                panel.notes.update(cx, |state, cx| state.focus(window, cx));
+                panel.notes.update(cx, |notes, cx| notes.focus(window, cx));
             }
             self.panel = Some(panel);
             return;
@@ -141,9 +142,9 @@ impl Workspace {
             panel.title_loaded = panel.title.read(cx).value();
             panel.title_seen = task.title.clone();
         }
-        if task.notes != panel.notes_seen && panel.notes.read(cx).value() == panel.notes_loaded {
-            panel.notes.update(cx, |state, cx| state.set_value(task.notes.clone(), window, cx));
-            panel.notes_loaded = panel.notes.read(cx).value();
+        if task.notes != panel.notes_seen && panel.notes.read(cx).text() == panel.notes_loaded {
+            panel.notes.update(cx, |state, cx| state.set_text(&task.notes, cx));
+            panel.notes_loaded = panel.notes.read(cx).text().to_string();
             panel.notes_seen = task.notes.clone();
         }
         let due = task.due_date.clone().unwrap_or_default();
@@ -160,7 +161,7 @@ impl Workspace {
 
     fn new_panel(&mut self, task: &TaskItem, window: &mut Window, cx: &mut Context<Self>) -> TaskPanel {
         let title = cx.new(|cx| InputState::new(window, cx).default_value(task.title.clone()));
-        let notes = cx.new(|cx| TextareaState::new(window, cx).default_value(task.notes.clone()));
+        let notes = cx.new(|cx| NotesEditor::new(&task.notes, window, cx));
         let id = task.id.clone();
         let title_events = cx.subscribe_in(&title, window, {
             let id = id.clone();
@@ -174,10 +175,9 @@ impl Workspace {
         });
         let notes_events = cx.subscribe_in(&notes, window, {
             let id = id.clone();
-            move |this, _, event: &InputEvent, _, cx| match event {
-                InputEvent::Change => this.schedule_notes(&id, cx),
-                InputEvent::Blur => this.save_notes(&id, cx),
-                _ => {}
+            move |this, _, event: &NotesEvent, _, cx| match event {
+                NotesEvent::Change => this.schedule_notes(&id, cx),
+                NotesEvent::Blur => this.save_notes(&id, cx),
             }
         });
         let due_text = task.due_date.clone().unwrap_or_default();
@@ -193,7 +193,7 @@ impl Workspace {
         TaskPanel {
             task_id: id,
             title_loaded: title.read(cx).value(),
-            notes_loaded: notes.read(cx).value(),
+            notes_loaded: notes.read(cx).text().to_string(),
             due_loaded: due.read(cx).value(),
             title,
             notes,
@@ -250,13 +250,12 @@ impl Workspace {
         if !panel.notes_changed(cx) {
             return;
         }
-        let value = panel.notes.read(cx).value();
-        let text = value.to_string();
+        let text = panel.notes.read(cx).text().to_string();
         if self.edit_task(id, |task| task.notes = text.clone(), cx)
             && let Some(panel) = self.panel.as_mut().filter(|p| p.task_id == id)
         {
-            panel.notes_seen = text;
-            panel.notes_loaded = value;
+            panel.notes_seen = text.clone();
+            panel.notes_loaded = text;
         }
     }
 
@@ -436,7 +435,8 @@ pub fn panel(workspace: &Workspace, palette: &Palette, window: &Window, cx: &mut
             .p(px(6.0))
             .rounded(px(8.0))
             .bg(fg.alpha(0.05))
-            .child(Textarea::new(&panel.notes).appearance(false).h(relative(1.0)).text_color(fg.rgba()))
+            .text_color(fg.rgba())
+            .child(panel.notes.clone())
             .test_support();
         let dim = |text: String| div().text_size(px(12.0)).text_color(fg.alpha(0.6)).child(text);
         body = body
