@@ -3390,15 +3390,15 @@ fn tab_reaches_rows_and_cards(cx: &mut TestAppContext) {
     assert!(reaches(cx, handle, name("home-project", &project), "tab"), "kartu project Home");
 
     // Selama ada dialog, Tab tidak masuk ke halaman di belakangnya.
-    let nav = handle_of(cx, handle, &"nav-home".into());
     step(cx, handle, |window, cx| window.press("ctrl-k", cx));
     cx.update(|cx| assert!(workspace.read(cx).dialog.is_some()));
     for _ in 0..10 {
-        let reached = step(cx, handle, |window, cx| {
+        let escaped = step(cx, handle, |window, cx| {
             window.press("tab", cx);
-            nav.is_focused(window)
+            let dialog = workspace.read(cx).dialog.as_ref().expect("dialog").focus_handle(cx);
+            !dialog.contains_focused(window, cx)
         });
-        assert!(!reached, "Tab menembus dialog");
+        assert!(!escaped, "Tab menembus dialog");
     }
 }
 
