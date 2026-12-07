@@ -44,8 +44,13 @@ fn refocus(workspace: &Workspace) -> impl Fn(&bool, &mut Window, &mut App) + 'st
 }
 
 /// Tombol icon pembuka popover; icon berwarna accent saat `on`.
-fn trigger(id: &'static str, icon: &str, color: Rgba, tip: &'static str) -> Button {
-    Button::new(id).icon(Icon::empty().path(assets::ui_path(icon)).text_color(color)).ghost().small().tooltip(tip)
+fn trigger(id: &'static str, icon: &str, color: Rgba, tip: &'static str, stop: bool) -> Button {
+    Button::new(id)
+        .tab_stop(stop)
+        .icon(Icon::empty().path(assets::ui_path(icon)).text_color(color))
+        .ghost()
+        .small()
+        .tooltip(tip)
 }
 
 /// Kotak isi popover: lebar tetap, scroll vertikal bila tinggi (label banyak).
@@ -89,7 +94,7 @@ fn choice(
     run: impl Fn(&mut Workspace, &mut Context<Workspace>) + 'static,
 ) -> AnyElement {
     let workspace = workspace.clone();
-    parts::pill(SharedString::from(id), title, fg, on)
+    parts::pill(SharedString::from(id), title, fg, on, true)
         .on_click(move |_, _, cx| {
             workspace.update(cx, |ws, cx| run(ws, cx)).ok();
         })
@@ -115,7 +120,7 @@ pub fn filter_menu(workspace: &Workspace, palette: &Palette, cx: &mut Context<Wo
     Popover::new("filter-menu")
         .anchor(Anchor::TopRight)
         .on_open_change(refocus(workspace))
-        .trigger(trigger("filter-button", "filter", color, "Filters"))
+        .trigger(trigger("filter-button", "filter", color, "Filters", !workspace.blocked()))
         .content(move |_, _, _| {
             let ws = &weak;
             let mut list = body("filter-list").child(section("Type", fg));
@@ -198,7 +203,7 @@ pub fn display_menu(workspace: &Workspace, palette: &Palette, cx: &mut Context<W
     Popover::new("display-menu")
         .anchor(Anchor::TopRight)
         .on_open_change(refocus(workspace))
-        .trigger(trigger("display-button", "sliders", fg.alpha(0.75), "Display options"))
+        .trigger(trigger("display-button", "sliders", fg.alpha(0.75), "Display options", !workspace.blocked()))
         .content(move |_, _, _| {
             let ws = &weak;
             let s: &Settings = &settings;

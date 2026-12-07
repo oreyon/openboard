@@ -80,25 +80,29 @@ pub fn settings_dialog(
         })
         .collect();
     let look = APPEARANCES[usize::from(workspace.settings.appearance.min(2))];
-    let appearance = panel::choice_with("settings-appearance", look.into(), looks, fg, palette.border, cx);
+    let appearance = panel::choice_with("settings-appearance", look.into(), looks, fg, palette.border, true, cx);
 
     let accents = div().flex().gap(px(2.0)).children(ACCENTS.iter().map(|&name| {
         let on = workspace.settings.accent == name;
         let tip = if name == "system" { "Use the desktop's accent color" } else { name };
-        div()
-            .id(SharedString::from(format!("settings-accent-{name}")))
-            .flex()
-            .items_center()
-            .justify_center()
-            .size(px(26.0))
-            .rounded_full()
-            .border_2()
-            .border_color(fg.alpha(if on { 0.8 } else { 0.0 }))
-            .cursor_pointer()
-            .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
-            .on_click(cx.listener(move |this, _, window, cx| this.set_accent(name.to_string(), window, cx)))
-            .child(div().size(px(16.0)).rounded_full().bg(theme::accent(name, palette.dark).rgba()))
-            .test_support()
+        parts::focus_stop(
+            div()
+                .id(SharedString::from(format!("settings-accent-{name}")))
+                .flex()
+                .items_center()
+                .justify_center()
+                .size(px(26.0))
+                .rounded_full()
+                .border_2()
+                .border_color(fg.alpha(if on { 0.8 } else { 0.0 }))
+                .cursor_pointer()
+                .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                .on_click(cx.listener(move |this, _, window, cx| this.set_accent(name.to_string(), window, cx)))
+                .child(div().size(px(16.0)).rounded_full().bg(theme::accent(name, palette.dark).rgba())),
+            true,
+            palette.accent,
+        )
+        .test_support()
     }));
 
     let icons: Vec<MenuItem> = assets::APP_ICONS
@@ -108,6 +112,7 @@ pub fn settings_dialog(
     let items = menu::builder(cx.weak_entity(), icons);
     // 20 nama: dibatasi tingginya supaya tetap muat di window pendek.
     let icon = Button::new("settings-icon")
+        .tab_stop(true)
         .label(assets::app_icon_name(&workspace.settings.icon))
         .small()
         .w(px(150.0))
@@ -120,10 +125,10 @@ pub fn settings_dialog(
             items(menu.max_h(px(320.0)).scrollable(true), window, cx)
         });
 
-    let export = parts::pill("settings-export", "Export everything…", fg, false)
+    let export = parts::pill("settings-export", "Export everything…", fg, false, true)
         .on_click(cx.listener(|this, _, window, cx| this.export(None, window, cx)))
         .test_support();
-    let import = parts::pill("settings-import", "Import…", fg, false)
+    let import = parts::pill("settings-import", "Import…", fg, false, true)
         .on_click(cx.listener(|this, _, window, cx| this.import(window, cx)))
         .test_support();
 
@@ -131,7 +136,7 @@ pub fn settings_dialog(
     let path = workspace.store_path.as_ref().map(|path| {
         let text = path.display().to_string();
         let copied = text.clone();
-        let copy = parts::pill("settings-copy-path", "Copy", fg, false)
+        let copy = parts::pill("settings-copy-path", "Copy", fg, false, true)
             .on_click(move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copied.clone())))
             .test_support();
         div()
@@ -144,7 +149,7 @@ pub fn settings_dialog(
 
     let rows = archived.iter().map(|project| {
         let id = project.id.clone();
-        let restore = parts::pill(SharedString::from(format!("settings-restore-{id}")), "Restore", fg, false)
+        let restore = parts::pill(SharedString::from(format!("settings-restore-{id}")), "Restore", fg, false, true)
             .on_click(cx.listener(move |this, _, _, cx| this.restore_project(id.clone(), cx)))
             .test_support();
         div()

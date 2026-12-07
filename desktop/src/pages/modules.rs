@@ -13,7 +13,7 @@ use crate::workspace::Workspace;
 
 /// Toolbar: icon, judul, jumlah module, tombol New module.
 pub fn toolbar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
-    let add = parts::primary("new-module", "New module", palette.accent)
+    let add = parts::primary("new-module", "New module", palette.accent, !workspace.blocked())
         .on_click(cx.listener(|this, _, window, cx| {
             this.prompt(
                 "New module",
@@ -54,8 +54,10 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
                     .text_color(fg.alpha(0.6))
                     .child(format!("{} open", tasks.len() - done)),
             )
-            .child(menu::dots(
+            .child(menu::dots_tip(
                 SharedString::from(format!("module-menu-{}", module.id)),
+                "Module",
+                !workspace.blocked(),
                 cx.weak_entity(),
                 items(workspace, module),
             ));

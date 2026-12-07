@@ -18,6 +18,7 @@ use openboard_core::{Project, ThemeMode};
 
 use crate::assets;
 use crate::dialogs::Dialog;
+use crate::parts;
 use crate::pickers::Picker;
 use crate::theme::{Palette, Rgb};
 use crate::theme_edit::{
@@ -266,7 +267,7 @@ fn bare(
     fg: Rgb,
     on: bool,
 ) -> Stateful<Div> {
-    div()
+    let button = div()
         .id(id)
         .flex()
         .flex_none()
@@ -274,10 +275,13 @@ fn bare(
         .justify_center()
         .size(px(BUTTON))
         .rounded_full()
+        .border_1()
+        .border_color(transparent_black())
         .when(on, |d| d.bg(fg.alpha(0.14)))
         .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(fg.alpha(0.08))))
         .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
-        .child(svg().path(path).size(px(size)).text_color(fg.alpha(if enabled { 0.85 } else { 0.3 })))
+        .child(svg().path(path).size(px(size)).text_color(fg.alpha(if enabled { 0.85 } else { 0.3 })));
+    parts::focus_stop(button, enabled, fg.alpha(0.6))
 }
 
 fn modes(current: ThemeMode, fg: Rgb, cx: &mut Context<ThemeEditor>) -> Div {
@@ -342,24 +346,31 @@ fn presets(draft: &Draft, fg: Rgb, cx: &mut Context<ThemeEditor>) -> Div {
     if page == PRESETS.len() - 1 {
         let button = div()
             .id("theme-no-color")
+            .rounded_full()
+            .border_1()
+            .border_color(transparent_black())
+            // Border tidak boleh melebarkan baris swatch.
+            .m(px(-1.0))
             .cursor_pointer()
             .tooltip(|window, cx| Tooltip::new("No color").build(window, cx))
             .on_click(cx.listener(|this, _, _, cx| this.change(Draft::no_color, cx)))
-            .child(swatch(None, off, fg))
-            .test_support();
-        row = row.child(button);
+            .child(swatch(None, off, fg));
+        row = row.child(parts::focus_stop(button, true, fg.alpha(0.6)).test_support());
     }
     let first = draft.project.theme_colors.first().cloned().unwrap_or_default();
     for hex in PRESETS[page] {
         let Some(color) = Rgb::hex(hex) else { continue };
         let button = div()
             .id(SharedString::from(format!("theme-swatch-{hex}")))
+            .rounded_full()
+            .border_1()
+            .border_color(transparent_black())
+            .m(px(-1.0))
             .cursor_pointer()
             .tooltip(move |window, cx| Tooltip::new(*hex).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.change(|d| d.swatch(color), cx)))
-            .child(swatch(Some(color), !off && first == *hex, fg))
-            .test_support();
-        row = row.child(button);
+            .child(swatch(Some(color), !off && first == *hex, fg));
+        row = row.child(parts::focus_stop(button, true, fg.alpha(0.6)).test_support());
     }
     let next = Some(page + 1).filter(|to| *to < PRESETS.len());
     row = row.child(turn("theme-next", "chevron", "More colors", next, cx));

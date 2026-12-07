@@ -148,27 +148,33 @@ pub fn project_form(form: &ProjectForm, palette: &Palette, cx: &mut Context<Work
     let fg = palette.page_fg;
     let input =
         |id: &'static str, state: &Entity<InputState>| div().id(id).flex_1().child(Input::new(state)).test_support();
-    let icon = div()
-        .id("form-icon")
-        .flex()
-        .flex_none()
-        .items_center()
-        .justify_center()
-        .size(px(32.0))
-        .rounded(px(6.0))
-        .cursor_pointer()
-        .bg(fg.alpha(0.1))
-        .hover(move |style| style.bg(fg.alpha(0.16)))
-        .tooltip(|window, cx| Tooltip::new("Change Icon…").build(window, cx))
-        .on_click(cx.listener(|this, _, window, cx| {
-            let Some(Dialog::Project(form)) = &this.dialog else { return };
-            let current = form.draft.icon.clone();
-            let anchor = window.mouse_position() + point(px(0.0), px(16.0));
-            this.open_icon_picker(IconTarget::Draft, current, anchor, window, cx);
-        }))
-        .child(parts::project_tile(&form.draft, 24.0, fg.rgba()))
-        .test_support();
-    let theme = parts::pill("form-theme", "Edit Theme…", fg, false)
+    let icon = parts::focus_stop(
+        div()
+            .id("form-icon")
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .size(px(32.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(transparent_black())
+            .cursor_pointer()
+            .bg(fg.alpha(0.1))
+            .hover(move |style| style.bg(fg.alpha(0.16)))
+            .tooltip(|window, cx| Tooltip::new("Change Icon…").build(window, cx))
+            .on_click(cx.listener(|this, _, window, cx| {
+                let Some(Dialog::Project(form)) = &this.dialog else { return };
+                let current = form.draft.icon.clone();
+                let anchor = window.mouse_position() + point(px(0.0), px(16.0));
+                this.open_icon_picker(IconTarget::Draft, current, anchor, window, cx);
+            }))
+            .child(parts::project_tile(&form.draft, 24.0, fg.rgba())),
+        true,
+        palette.accent,
+    )
+    .test_support();
+    let theme = parts::pill("form-theme", "Edit Theme…", fg, false, true)
         .on_click(cx.listener(|this, _, window, cx| {
             let Some(Dialog::Project(form)) = &this.dialog else { return };
             let project = form.draft.clone();

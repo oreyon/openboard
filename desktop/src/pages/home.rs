@@ -101,7 +101,7 @@ fn projects(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
         block = block.child(row);
     }
     if workspace.projects.is_empty() {
-        let new = parts::primary("home-new-project", "New project", palette.accent)
+        let new = parts::primary("home-new-project", "New project", palette.accent, !workspace.blocked())
             .on_click(cx.listener(|this, _, window, cx| this.open_project_form(None, window, cx)))
             .test_support();
         block = block.child(div().flex().child(new));

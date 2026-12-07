@@ -4,6 +4,7 @@
 
 use std::rc::Rc;
 
+use gpui_kit::component::FocusTrapElement as _;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::prelude::FluentBuilder;
 use gpui_kit::*;
@@ -273,7 +274,9 @@ pub fn overlays(
                 .child(div().font_weight(FontWeight::SEMIBOLD).mb_3().child(title.clone()))
                 .child(div().id("dialog-input").child(Input::new(input)).test_support())
                 .child(buttons(palette, "OK", cx));
-            out.push(backdrop("dialog-backdrop", panel(palette, 360.0, body)).into_any_element());
+            out.push(
+                backdrop("dialog-backdrop", panel(palette, 360.0, body, &workspace.dialog_trap)).into_any_element(),
+            );
         }
         Some(Dialog::Confirm { message, detail, action, focus, .. }) => {
             let text = question(palette, message, detail);
@@ -284,16 +287,18 @@ pub fn overlays(
                 .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
                 .child(text)
                 .child(buttons(palette, action.clone(), cx));
-            out.push(backdrop("dialog-backdrop", panel(palette, 360.0, body)).into_any_element());
+            out.push(
+                backdrop("dialog-backdrop", panel(palette, 360.0, body, &workspace.dialog_trap)).into_any_element(),
+            );
         }
         Some(Dialog::Choice { message, detail, actions, focus, .. }) => {
-            let cancel = parts::pill("choice-cancel", "Cancel", palette.page_fg, false)
+            let cancel = parts::pill("choice-cancel", "Cancel", palette.page_fg, false, true)
                 .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)))
                 .test_support();
-            let first = parts::primary("choice-0", actions[0].clone(), palette.accent)
+            let first = parts::primary("choice-0", actions[0].clone(), palette.accent, true)
                 .on_click(cx.listener(|this, _, window, cx| this.submit_choice(0, window, cx)))
                 .test_support();
-            let second = parts::pill("choice-1", actions[1].clone(), palette.page_fg, false)
+            let second = parts::pill("choice-1", actions[1].clone(), palette.page_fg, false, true)
                 .on_click(cx.listener(|this, _, window, cx| this.submit_choice(1, window, cx)))
                 .test_support();
             let body = div()
@@ -304,7 +309,9 @@ pub fn overlays(
                 .on_action(cx.listener(|this, _: &ChooseDefault, window, cx| this.submit_choice(0, window, cx)))
                 .child(question(palette, message, detail))
                 .child(div().flex().justify_end().gap_2().mt_4().child(cancel).child(first).child(second));
-            out.push(backdrop("dialog-backdrop", panel(palette, 400.0, body)).into_any_element());
+            out.push(
+                backdrop("dialog-backdrop", panel(palette, 400.0, body, &workspace.dialog_trap)).into_any_element(),
+            );
         }
         Some(Dialog::NewTask(form)) => {
             // Escape dari title atau due sampai sebagai `Escape` milik Input; dari notes lewat
@@ -316,7 +323,9 @@ pub fn overlays(
                 .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
                 .child(forms::task_form(workspace, form, palette, cx))
                 .child(buttons(palette, "Create", cx));
-            out.push(backdrop("dialog-backdrop", panel(palette, 520.0, body)).into_any_element());
+            out.push(
+                backdrop("dialog-backdrop", panel(palette, 520.0, body, &workspace.dialog_trap)).into_any_element(),
+            );
         }
         Some(Dialog::Project(form)) => {
             let body = div()
@@ -326,10 +335,12 @@ pub fn overlays(
                 .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
                 .child(project_form::project_form(form, palette, cx))
                 .child(buttons(palette, form.action(), cx));
-            out.push(backdrop("dialog-backdrop", panel(palette, 440.0, body)).into_any_element());
+            out.push(
+                backdrop("dialog-backdrop", panel(palette, 440.0, body, &workspace.dialog_trap)).into_any_element(),
+            );
         }
         Some(Dialog::Settings { archived, focus }) => {
-            let close = parts::pill("dialog-cancel", "Close", palette.page_fg, false)
+            let close = parts::pill("dialog-cancel", "Close", palette.page_fg, false, true)
                 .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)))
                 .test_support();
             let body = div()
@@ -339,12 +350,19 @@ pub fn overlays(
                 .on_action(cx.listener(|this, _: &CloseDialog, _, cx| this.close_dialog(cx)))
                 .child(settings_dialog::settings_dialog(workspace, archived, palette, cx))
                 .child(div().flex().justify_end().mt_4().child(close));
-            out.push(backdrop("dialog-backdrop", panel(palette, 440.0, body)).into_any_element());
+            out.push(
+                backdrop("dialog-backdrop", panel(palette, 440.0, body, &workspace.dialog_trap)).into_any_element(),
+            );
         }
         Some(Dialog::Palette(state)) => {
             let body = palette::palette_body(workspace, state, palette, viewport, cx);
             // Menempel di atas, bukan di tengah, supaya field diam saat jumlah hasil berubah.
-            let top = shade("dialog-backdrop").items_start().pt(px(80.0)).child(panel(palette, 560.0, body));
+            let top = shade("dialog-backdrop").items_start().pt(px(80.0)).child(panel(
+                palette,
+                560.0,
+                body,
+                &workspace.dialog_trap,
+            ));
             out.push(top.test_support().into_any_element());
         }
         None => {}
@@ -361,7 +379,7 @@ pub fn overlays(
                 head.child(parts::icon("alert", 16.0, Rgb::token("red", palette.dark).rgba()))
             })
             .child(div().flex_1().child(error.clone()));
-        let close = parts::primary("error-ok", "Close", palette.accent)
+        let close = parts::primary("error-ok", "Close", palette.accent, true)
             .on_click(cx.listener(|this, _, _, cx| this.close_error(cx)))
             .test_support();
         let body = div()
@@ -371,7 +389,7 @@ pub fn overlays(
             .on_action(cx.listener(|this, _: &CloseError, _, cx| this.close_error(cx)))
             .child(head)
             .child(div().flex().justify_end().mt_4().child(close));
-        out.push(backdrop("error-backdrop", panel(palette, 360.0, body)).into_any_element());
+        out.push(backdrop("error-backdrop", panel(palette, 360.0, body, &workspace.error_trap)).into_any_element());
     }
     out
 }
@@ -386,16 +404,18 @@ fn question(palette: &Palette, message: &SharedString, detail: &SharedString) ->
 }
 
 fn buttons(palette: &Palette, action: impl Into<SharedString>, cx: &mut Context<Workspace>) -> Div {
-    let cancel = parts::pill("dialog-cancel", "Cancel", palette.page_fg, false)
+    let cancel = parts::pill("dialog-cancel", "Cancel", palette.page_fg, false, true)
         .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)))
         .test_support();
-    let ok = parts::primary("dialog-ok", action.into(), palette.accent)
+    let ok = parts::primary("dialog-ok", action.into(), palette.accent, true)
         .on_click(cx.listener(|this, _, window, cx| this.submit_dialog(window, cx)))
         .test_support();
     div().flex().justify_end().gap_2().mt_4().child(cancel).child(ok)
 }
 
-fn panel(palette: &Palette, width: f32, body: Stateful<Div>) -> Div {
+/// Kotak dialog; `trap` menahan Tab di dalamnya, termasuk terhadap input panel dan notes di belakang.
+fn panel(palette: &Palette, width: f32, body: Stateful<Div>, trap: &FocusHandle) -> impl IntoElement {
+    let id = SharedString::from(format!("trap-{}", width as u32));
     div()
         .w(px(width))
         .p_4()
@@ -405,14 +425,25 @@ fn panel(palette: &Palette, width: f32, body: Stateful<Div>) -> Div {
         .border_color(palette.border)
         .shadow_lg()
         .text_color(palette.page_fg.rgba())
+        // Klik di padding tidak memindah fokus ke penahan.
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
         .child(body.test_support())
+        .focus_trap(id, trap)
 }
 
 /// Latar redup selebar window; menelan klik dan scroll supaya halaman di belakang diam.
-fn backdrop(id: &'static str, panel: Div) -> impl IntoElement {
+fn backdrop(id: &'static str, panel: impl IntoElement) -> impl IntoElement {
     shade(id).items_center().child(panel).test_support()
 }
 
 fn shade(id: &'static str) -> Stateful<Div> {
-    div().id(id).absolute().inset_0().occlude().flex().justify_center().bg(Rgb::gray(0.0).alpha(0.3))
+    div()
+        .id(id)
+        .absolute()
+        .inset_0()
+        .occlude()
+        .flex()
+        .justify_center()
+        .bg(Rgb::gray(0.0).alpha(0.3))
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
 }

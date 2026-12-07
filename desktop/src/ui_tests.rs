@@ -507,7 +507,7 @@ impl gpui_kit::Render for MenuProbe {
                 self.workspace.clone(),
                 items(),
             ))
-            .child(crate::menu::dots("menu-dots", self.workspace.clone(), items()))
+            .child(crate::menu::dots_tip("menu-dots", "Menu", true, self.workspace.clone(), items()))
     }
 }
 
@@ -3524,4 +3524,59 @@ fn open_option_shows_dialog(cx: &mut TestAppContext) {
         assert!(cx.update(|cx| workspace.read(cx).blocked()), "{value}");
     }
     assert_eq!(Open::parse("nope"), None);
+}
+
+#[gpui_kit::test]
+fn tab_confirms_delete(cx: &mut TestAppContext) {
+    let (handle, workspace) = open_sized(cx, 1400.0, 3000.0);
+    // Panel task di belakang punya input dan editor sendiri: Tab tidak boleh sampai ke sana.
+    let task = first_task(&workspace, cx);
+    step(cx, handle, |window, cx| window.click(name("card", &task), cx));
+    step(cx, handle, |window, cx| window.click("nav-labels", cx));
+    let label = cx.update(|cx| workspace.read(cx).labels[0].id.clone());
+    pick(cx, handle, name("label-menu", &label), crate::parts::TOKENS.len() + 1);
+    step(cx, handle, |_, _| {});
+
+    let inside = |cx: &mut TestAppContext| {
+        step(cx, handle, |window, cx| {
+            let dialog = workspace.read(cx).dialog.as_ref().expect("dialog").focus_handle(cx);
+            dialog.contains_focused(window, cx)
+        })
+    };
+    assert!(inside(cx), "konfirmasi mengambil fokus");
+    for key in ["tab", "shift-tab"] {
+        for _ in 0..5 {
+            step(cx, handle, |window, cx| window.press(key, cx));
+            assert!(inside(cx), "{key} menembus dialog");
+        }
+    }
+    let ok = handle_of(cx, handle, &"dialog-ok".into());
+    step(cx, handle, |window, cx| window.press("shift-tab", cx));
+    assert!(tab_to(cx, handle, &ok, "tab"), "Tab sampai ke tombol Delete");
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert!(ws.dialog.is_none());
+        assert!(ws.labels.iter().all(|l| l.id != label), "label terhapus");
+    });
+}
+
+#[gpui_kit::test]
+fn tab_reaches_buttons(cx: &mut TestAppContext) {
+    let (handle, workspace) = open_sized(cx, 1400.0, 3000.0);
+    assert!(reaches(cx, handle, "mode-list".into(), "tab"), "toolbar");
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    cx.update(|cx| assert!(workspace.read(cx).list, "Enter di tombol List"));
+    assert!(reaches(cx, handle, "add-item".into(), "tab"), "Add work item");
+    assert!(reaches(cx, handle, "new-project".into(), "tab"), "bottom bar");
+    assert!(reaches(cx, handle, "settings".into(), "tab"), "gear");
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    cx.update(|cx| assert!(workspace.read(cx).dialog.is_some(), "Enter di gear"));
+    step(cx, handle, |_, _| {});
+
+    for id in ["settings-export", "settings-import", "dialog-cancel"] {
+        assert!(reaches(cx, handle, id.into(), "tab"), "{id}");
+    }
+    step(cx, handle, |window, cx| window.press("enter", cx));
+    cx.update(|cx| assert!(workspace.read(cx).dialog.is_none(), "Enter di Close"));
 }

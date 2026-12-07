@@ -379,13 +379,13 @@ pub fn panel(workspace: &Workspace, palette: &Palette, window: &Window, cx: &mut
     let history = workspace.history_tab;
 
     let tab = |id: &'static str, label: &'static str, on: bool| {
-        parts::pill(id, label, fg, on)
+        parts::pill(id, label, fg, on, !workspace.blocked())
             .flex_1()
             .justify_center()
             .on_click(cx.listener(move |this, _, _, cx| this.set_history_tab(id == "panel-history", cx)))
             .test_support()
     };
-    let close = parts::icon_button("panel-close", "close", fg)
+    let close = parts::icon_button("panel-close", "close", fg, !workspace.blocked())
         .tooltip(|window, cx| Tooltip::new("Close (Esc)").build(window, cx))
         .on_click(cx.listener(|this, _, _, cx| this.close_panel(cx)))
         .test_support();
@@ -517,9 +517,10 @@ fn choice(
     label: impl Into<SharedString>,
     items: Vec<MenuItem>,
     palette: &Palette,
+    stop: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement {
-    choice_with(id, label.into(), items, palette.sidebar_fg, palette.border, cx)
+    choice_with(id, label.into(), items, palette.sidebar_fg, palette.border, stop, cx)
 }
 
 /// Tombol pilihan dengan dropdown menu; dipakai panel dan form.
@@ -529,9 +530,11 @@ pub(crate) fn choice_with(
     items: Vec<MenuItem>,
     fg: Rgb,
     border: Rgba,
+    stop: bool,
     cx: &mut Context<Workspace>,
 ) -> impl IntoElement + use<> {
     Button::new(id)
+        .tab_stop(stop)
         .label(label)
         .small()
         .w(px(150.0))
@@ -603,12 +606,22 @@ fn properties(
         .flex()
         .flex_col()
         .flex_none()
-        .child(prop("half", "Status", choice("panel-status", lane_name, lanes, palette, cx), palette))
-        .child(prop("grid", "Type", choice("panel-kind", parts::kind_title(task.kind), kinds, palette, cx), palette))
+        .child(prop(
+            "half",
+            "Status",
+            choice("panel-status", lane_name, lanes, palette, !workspace.blocked(), cx),
+            palette,
+        ))
+        .child(prop(
+            "grid",
+            "Type",
+            choice("panel-kind", parts::kind_title(task.kind), kinds, palette, !workspace.blocked(), cx),
+            palette,
+        ))
         .child(prop(
             "alert",
             "Priority",
-            choice("panel-priority", parts::prio_title(task.priority), prios, palette, cx),
+            choice("panel-priority", parts::prio_title(task.priority), prios, palette, !workspace.blocked(), cx),
             palette,
         ))
         .child(prop("tag", "Labels", labels(workspace, panel, task, palette, cx), palette))
@@ -618,7 +631,12 @@ fn properties(
             div().id("panel-due").w(px(150.0)).child(Input::new(&panel.due).small()).test_support(),
             palette,
         ))
-        .child(prop("cube", "Module", choice("panel-module", module_name, modules, palette, cx), palette))
+        .child(prop(
+            "cube",
+            "Module",
+            choice("panel-module", module_name, modules, palette, !workspace.blocked(), cx),
+            palette,
+        ))
         .text_color(fg.rgba())
 }
 
@@ -662,7 +680,10 @@ fn labels(
             }
         }))
         .trigger(
-            Button::new("panel-labels").icon(Icon::empty().path(assets::ui_path("plus")).text_color(fg.rgba())).small(),
+            Button::new("panel-labels")
+                .tab_stop(!workspace.blocked())
+                .icon(Icon::empty().path(assets::ui_path("plus")).text_color(fg.rgba()))
+                .small(),
         )
         .content(move |_, _, _| {
             let mut list = div()

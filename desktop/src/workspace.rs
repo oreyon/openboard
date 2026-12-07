@@ -86,6 +86,10 @@ pub struct Workspace {
     pub focus: FocusHandle,
     /// Focus handle dialog error; error yang tampil selalu memegang fokus.
     pub error_focus: FocusHandle,
+    /// Penahan Tab per lapis (`focus_trap`), supaya fokus tidak keluar ke belakang lapis.
+    pub dialog_trap: FocusHandle,
+    pub picker_trap: FocusHandle,
+    pub error_trap: FocusHandle,
     /// Lapis di atas halaman baru tertutup: render berikutnya mengembalikan fokus ke lapis
     /// teratas yang tersisa, atau ke `focus`.
     pub refocus: bool,
@@ -170,6 +174,9 @@ impl Workspace {
             focus_notes: false,
             focus: cx.focus_handle(),
             error_focus: cx.focus_handle(),
+            dialog_trap: cx.focus_handle(),
+            picker_trap: cx.focus_handle(),
+            error_trap: cx.focus_handle(),
             refocus: false,
             compact: false,
             swipe: 0.0,

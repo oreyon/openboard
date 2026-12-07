@@ -1,11 +1,17 @@
 //! Warna app: port dari `linux/src/ui.rs` (`Rgb`, `theme_colors`, `stylesheet`) tanpa CSS; grain di `grain.rs`.
 //! Mode gelap jadi parameter, bukan thread-local seperti di app GTK.
 
-use gpui_kit::{Background, Rgba, linear_color_stop, linear_gradient};
+use gpui_kit::{Background, Hsla, Rgba, linear_color_stop, linear_gradient};
 use openboard_core::{Project, ThemeMode};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rgb(pub f64, pub f64, pub f64);
+
+impl From<Rgb> for Hsla {
+    fn from(color: Rgb) -> Self {
+        color.rgba().into()
+    }
+}
 
 impl Rgb {
     pub fn hex(text: &str) -> Option<Rgb> {

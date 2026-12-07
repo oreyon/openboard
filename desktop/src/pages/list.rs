@@ -31,7 +31,7 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
             .child(div().flex_1())
             .child({
                 let lid = lane.id.clone();
-                parts::icon_button(format!("list-add-{}", lane.id), "plus", fg)
+                parts::icon_button(format!("list-add-{}", lane.id), "plus", fg, !workspace.blocked())
                     .tooltip(|window, cx| Tooltip::new("New work item here").build(window, cx))
                     .on_click(cx.listener(move |this, _, window, cx| this.new_item(Some(lid.clone()), window, cx)))
                     .test_support()

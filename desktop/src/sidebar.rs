@@ -356,20 +356,23 @@ fn project_dots(workspace: &Workspace, palette: &Palette, cx: &mut Context<Works
             .justify_center()
             .size(px(28.0))
             .rounded_full()
+            .border_1()
+            .border_color(transparent_black())
             .cursor_pointer()
             .hover(|style| style.bg(fg.alpha(0.08)))
             .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.open_project(id.clone(), cx)))
             .child(inner);
         let dot = if current { dot.bg(fg.alpha(0.12)) } else { dot };
+        let dot = parts::focus_stop(dot, !workspace.blocked(), palette.accent);
         menu::context(dot.test_support(), weak.clone(), project_items(workspace, project))
     });
-    let add = parts::icon_button("new-project", "plus", fg)
+    let add = parts::icon_button("new-project", "plus", fg, !workspace.blocked())
         .tooltip(|window, cx| Tooltip::new("New project (Ctrl Shift N)").build(window, cx))
         .on_click(cx.listener(|this, _, window, cx| this.open_project_form(None, window, cx)))
         .test_support();
     // Selebar tombol plus, jadi dot tetap di tengah.
-    let gear = parts::icon_button("settings", "gear", fg)
+    let gear = parts::icon_button("settings", "gear", fg, !workspace.blocked())
         .tooltip(|window, cx| Tooltip::new("Settings (Ctrl ,)").build(window, cx))
         .on_click(cx.listener(|this, _, window, cx| this.open_settings(window, cx)))
         .test_support();

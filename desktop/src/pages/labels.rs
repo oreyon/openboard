@@ -12,7 +12,7 @@ use crate::workspace::Workspace;
 
 /// Toolbar: icon, judul, jumlah label, tombol New label.
 pub fn toolbar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace>) -> AnyElement {
-    let add = parts::primary("new-label", "New label", palette.accent)
+    let add = parts::primary("new-label", "New label", palette.accent, !workspace.blocked())
         .on_click(cx.listener(|this, _, window, cx| {
             this.prompt(
                 "New label",
@@ -49,7 +49,13 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
             .child(div().size(px(10.0)).flex_none().rounded_full().bg(parts::color(&label.color, palette.dark).rgba()))
             .child(div().flex_1().min_w(px(0.0)).truncate().font_weight(FontWeight::SEMIBOLD).child(label.name.clone()))
             .child(div().flex_none().text_size(px(12.0)).text_color(fg.alpha(0.6)).child(format!("{count} work items")))
-            .child(menu::dots(SharedString::from(format!("label-menu-{}", label.id)), cx.weak_entity(), items(label)));
+            .child(menu::dots_tip(
+                SharedString::from(format!("label-menu-{}", label.id)),
+                "Label",
+                !workspace.blocked(),
+                cx.weak_entity(),
+                items(label),
+            ));
         body = body.child(menu::context(row.test_support(), cx.weak_entity(), items(label)));
     }
     list_body("page-labels", body)

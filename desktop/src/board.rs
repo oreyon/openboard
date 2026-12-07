@@ -222,7 +222,7 @@ fn lane_column(
 ) -> impl IntoElement {
     let fg = palette.page_fg;
     let add_lane = lane.id.clone();
-    let add = parts::icon_button(SharedString::from(format!("lane-add-{}", lane.id)), "plus", fg)
+    let add = parts::icon_button(SharedString::from(format!("lane-add-{}", lane.id)), "plus", fg, !workspace.blocked())
         .tooltip(|window, cx| Tooltip::new("New work item here").build(window, cx))
         .on_click(cx.listener(move |this, _, window, cx| this.open_new_task(add_lane.clone(), true, window, cx)))
         .test_support();
@@ -241,6 +241,7 @@ fn lane_column(
         .child(menu::dots_tip(
             SharedString::from(format!("lane-menu-{}", lane.id)),
             "Lane",
+            !workspace.blocked(),
             cx.weak_entity(),
             lane_items(workspace, lane),
         ));
@@ -306,23 +307,29 @@ fn new_task_row(workspace: &Workspace, palette: &Palette, lane: &Lane, cx: &mut 
     }
     let fg = palette.page_fg;
     let lane_id = lane.id.clone();
-    div()
-        .id(SharedString::from(format!("new-task-{}", lane.id)))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap_1p5()
-        .mt_2()
-        .px_2()
-        .py_1p5()
-        .rounded_lg()
-        .cursor_pointer()
-        .text_color(fg.alpha(0.6))
-        .hover(move |style| style.bg(fg.alpha(0.06)))
-        .on_click(cx.listener(move |this, _, window, cx| this.open_new_task(lane_id.clone(), false, window, cx)))
-        .child("+ New task")
-        .test_support()
-        .into_any_element()
+    parts::focus_stop(
+        div()
+            .id(SharedString::from(format!("new-task-{}", lane.id)))
+            .flex()
+            .flex_none()
+            .items_center()
+            .gap_1p5()
+            .mt_2()
+            .px(px(7.0))
+            .py(px(5.0))
+            .rounded_lg()
+            .border_1()
+            .border_color(transparent_black())
+            .cursor_pointer()
+            .text_color(fg.alpha(0.6))
+            .hover(move |style| style.bg(fg.alpha(0.06)))
+            .on_click(cx.listener(move |this, _, window, cx| this.open_new_task(lane_id.clone(), false, window, cx)))
+            .child("+ New task"),
+        !workspace.blocked(),
+        palette.accent,
+    )
+    .test_support()
+    .into_any_element()
 }
 
 /// Gambar card yang mengikuti pointer saat drag.

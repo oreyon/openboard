@@ -28,8 +28,9 @@ pub fn kind_title(kind: TaskKind) -> &'static str {
 /// Tab stop dengan cincin accent saat fokus datang dari keyboard (daftar `tab_stop` GTK). Elemen
 /// harus sudah punya id dan border, supaya cincin tidak menggeser layout. `stop` mati selama ada
 /// lapis di atas halaman, jadi Tab tidak masuk ke belakang dialog.
-pub fn focus_stop<E: InteractiveElement>(element: E, stop: bool, accent: Rgb) -> E {
-    element.tab_index(0).tab_stop(stop).focus_visible(move |style| style.border_color(accent.rgba()))
+pub fn focus_stop<E: InteractiveElement>(element: E, stop: bool, ring: impl Into<Hsla>) -> E {
+    let ring: Hsla = ring.into();
+    element.tab_index(0).tab_stop(stop).focus_visible(move |style| style.border_color(ring))
 }
 
 pub fn prio_title(priority: Priority) -> &'static str {
@@ -164,47 +165,54 @@ pub fn project_tile(project: &Project, size: f32, fg: Rgba) -> AnyElement {
 }
 
 /// Tombol pill: latar `currentColor` 0.1 (hover 0.16, aktif 0.22), radius 6, padding 3x10.
-pub fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, fg: Rgb, on: bool) -> Stateful<Div> {
-    div()
+pub fn pill(id: impl Into<ElementId>, label: impl Into<SharedString>, fg: Rgb, on: bool, stop: bool) -> Stateful<Div> {
+    let button = div()
         .id(id)
         .flex()
         .flex_none()
         .items_center()
         .gap_1p5()
-        .px(px(10.0))
-        .py(px(3.0))
+        .px(px(9.0))
+        .py(px(2.0))
         .rounded(px(6.0))
+        .border_1()
+        .border_color(transparent_black())
         .cursor_pointer()
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg.rgba())
         .bg(fg.alpha(if on { 0.22 } else { 0.1 }))
         .hover(move |style| style.bg(fg.alpha(if on { 0.22 } else { 0.16 })))
-        .child(label.into())
+        .child(label.into());
+    focus_stop(button, stop, fg.alpha(0.6))
 }
 
 /// Tombol utama: latar accent, teks putih.
-pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>, accent: Rgb) -> Stateful<Div> {
+pub fn primary(id: impl Into<ElementId>, label: impl Into<SharedString>, accent: Rgb, stop: bool) -> Stateful<Div> {
     let hover = accent.mix(Rgb::gray(0.0), 0.12);
-    div()
+    let button = div()
         .id(id)
         .flex()
         .flex_none()
         .items_center()
         .justify_center()
-        .px(px(12.0))
-        .py(px(4.0))
+        .px(px(11.0))
+        .py(px(3.0))
         .rounded(px(6.0))
+        .border_1()
+        .border_color(transparent_black())
         .cursor_pointer()
         .font_weight(FontWeight::MEDIUM)
         .text_color(Rgb::gray(1.0).rgba())
         .bg(accent.rgba())
         .hover(move |style| style.bg(hover.rgba()))
-        .child(label.into())
+        .child(label.into());
+    // Cincin accent di atas latar accent tidak kelihatan, jadi digelapkan.
+    focus_stop(button, stop, accent.mix(Rgb::gray(0.0), 0.5).rgba())
 }
 
 /// Tombol icon bulat kecil (24 px) tanpa latar; hover `currentColor` 0.1.
-pub fn icon_button(id: impl Into<ElementId>, name: &str, fg: Rgb) -> Stateful<Div> {
-    div()
+pub fn icon_button(id: impl Into<ElementId>, name: &str, fg: Rgb, stop: bool) -> Stateful<Div> {
+    let button = div()
         .id(id)
         .flex()
         .flex_none()
@@ -214,7 +222,10 @@ pub fn icon_button(id: impl Into<ElementId>, name: &str, fg: Rgb) -> Stateful<Di
         .rounded_full()
         .cursor_pointer()
         .hover(move |style| style.bg(fg.alpha(0.1)))
-        .child(icon(name, 14.0, fg.alpha(0.75)))
+        .border_1()
+        .border_color(transparent_black())
+        .child(icon(name, 14.0, fg.alpha(0.75)));
+    focus_stop(button, stop, fg.alpha(0.6))
 }
 
 /// Badge hitungan: radius 9, padding 0x7, 11 px semibold.

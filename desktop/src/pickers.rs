@@ -4,9 +4,9 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::Sizable;
 use gpui_kit::component::input::{Escape, Input, InputEvent, InputState};
 use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{FocusTrapElement as _, Sizable};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use openboard_core::Project;
@@ -14,6 +14,7 @@ use openboard_core::Project;
 use crate::assets;
 use crate::dialogs::Dialog;
 use crate::emoji::{self, CATEGORIES};
+use crate::parts;
 use crate::phosphor;
 use crate::theme::Palette;
 use crate::theme_editor::{self, ThemeEditor};
@@ -209,7 +210,7 @@ pub fn overlay(
                 clamp(anchor.x, theme_editor::WIDTH, viewport.width),
                 clamp(anchor.y, theme_editor::HEIGHT, viewport.height),
             );
-            return Some(theme_layer(editor, *palette, left, top, cx));
+            return Some(theme_layer(editor, *palette, left, top, &workspace.picker_trap, cx));
         }
     };
     let left = clamp(picker.anchor.x, WIDTH, viewport.width);
@@ -222,9 +223,6 @@ pub fn overlay(
         .on_action(cx.listener(|this, _: &ClosePicker, _, cx| this.close_picker(cx)))
         // Klik di dalam kotak tidak sampai ke lapisan yang menutup picker.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .absolute()
-        .left(left)
-        .top(top)
         .w(px(WIDTH))
         .h(px(HEIGHT))
         .p(px(PADDING))
@@ -254,16 +252,21 @@ pub fn overlay(
         .inset_0()
         .occlude()
         .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| this.close_picker(cx)))
-        .child(body.test_support())
+        .child(trapped(body.test_support(), left, top, &workspace.picker_trap))
         .test_support();
     Some(layer.into_any_element())
+}
+
+/// Kotak lapis di posisi `left`, `top`; Tab berputar di dalamnya.
+fn trapped(body: impl IntoElement, left: Pixels, top: Pixels, trap: &FocusHandle) -> impl IntoElement {
+    div().absolute().left(left).top(top).child(body).focus_trap("picker-trap", trap)
 }
 
 /// Tab Emoji dan Icon di satu kapsul (yang aktif berlatar accent), lalu trash.
 fn head(picker: &IconPicker, palette: &Palette, cx: &mut Context<Workspace>) -> Div {
     let fg = palette.page_fg;
     let tab = |id: &'static str, label: &'static str, on: bool, emoji_tab: bool, cx: &mut Context<Workspace>| {
-        div()
+        let button = div()
             .id(id)
             .flex_1()
             .flex()
@@ -271,13 +274,15 @@ fn head(picker: &IconPicker, palette: &Palette, cx: &mut Context<Workspace>) -> 
             .justify_center()
             .h(px(BAR - 4.0))
             .rounded_full()
+            .border_1()
+            .border_color(transparent_black())
             .cursor_pointer()
             .font_weight(FontWeight::MEDIUM)
             .when(on, |d| d.bg(palette.accent.rgba()).text_color(gpui_kit::white()))
             .when(!on, |d| d.hover(|s| s.bg(fg.alpha(0.08))))
             .on_click(cx.listener(move |this, _, window, cx| this.set_picker_tab(emoji_tab, window, cx)))
-            .child(label)
-            .test_support()
+            .child(label);
+        parts::focus_stop(button, true, fg.alpha(0.6)).test_support()
     };
     let tabs = div()
         .flex()
@@ -295,12 +300,14 @@ fn head(picker: &IconPicker, palette: &Palette, cx: &mut Context<Workspace>) -> 
         .justify_center()
         .size(px(BAR))
         .rounded_full()
+        .border_1()
+        .border_color(transparent_black())
         .cursor_pointer()
         .hover(|s| s.bg(fg.alpha(0.08)))
         .tooltip(|window, cx| Tooltip::new("Remove the icon").build(window, cx))
         .on_click(cx.listener(|this, _, _, cx| this.pick_icon("", cx)))
-        .child(svg().path(assets::project_icon_path("trash")).size(px(14.0)).text_color(fg.rgba()))
-        .test_support();
+        .child(svg().path(assets::project_icon_path("trash")).size(px(14.0)).text_color(fg.rgba()));
+    let clear = parts::focus_stop(clear, true, palette.accent).test_support();
     div().flex().flex_none().justify_center().items_center().gap(px(GAP)).child(tabs).child(clear)
 }
 
@@ -334,7 +341,7 @@ fn grid(
                             .text_color(fg.rgba())
                             .into_any_element()
                     };
-                    div()
+                    let cell = div()
                         .id(SharedString::from(format!("pick-{item}")))
                         .flex()
                         .flex_none()
@@ -342,14 +349,16 @@ fn grid(
                         .justify_center()
                         .size(px(CELL))
                         .rounded(px(6.0))
+                        .border_1()
+                        .border_color(transparent_black())
                         .cursor_pointer()
                         .when(current == item, |d| d.bg(accent.alpha(0.3)))
                         .when(current != item, |d| d.hover(|s| s.bg(fg.alpha(0.08))))
                         .on_click(move |_, _, cx| {
                             weak.update(cx, |workspace, cx| workspace.pick_icon(item, cx)).ok();
                         })
-                        .child(inner)
-                        .test_support()
+                        .child(inner);
+                    parts::focus_stop(cell, true, accent).test_support()
                 });
                 div().flex().justify_center().h(px(CELL)).children(cells)
             })
@@ -364,7 +373,7 @@ fn categories(palette: &Palette, cx: &mut Context<Workspace>) -> Div {
     let fg = palette.page_fg;
     let buttons = CATEGORIES.iter().enumerate().map(|(index, (name, symbol))| {
         let name: SharedString = (*name).into();
-        div()
+        let button = div()
             .id(SharedString::from(format!("picker-cat-{index}")))
             .flex_1()
             .flex()
@@ -372,12 +381,14 @@ fn categories(palette: &Palette, cx: &mut Context<Workspace>) -> Div {
             .justify_center()
             .h(px(BAR))
             .rounded(px(6.0))
+            .border_1()
+            .border_color(transparent_black())
             .cursor_pointer()
             .hover(|s| s.bg(fg.alpha(0.08)))
             .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
             .on_click(cx.listener(move |this, _, window, cx| this.jump_to_category(index, window, cx)))
-            .child(svg().path(assets::project_icon_path(symbol)).size(px(16.0)).text_color(fg.alpha(0.6)))
-            .test_support()
+            .child(svg().path(assets::project_icon_path(symbol)).size(px(16.0)).text_color(fg.alpha(0.6)));
+        parts::focus_stop(button, true, palette.accent).test_support()
     });
     div().flex().flex_none().border_t_1().border_color(palette.border).children(buttons)
 }
@@ -390,6 +401,7 @@ fn theme_layer(
     palette: Palette,
     left: Pixels,
     top: Pixels,
+    trap: &FocusHandle,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
     editor.update(cx, |editor, cx| editor.set_palette(palette, cx));
@@ -400,9 +412,6 @@ fn theme_layer(
         .track_focus(&focus)
         .on_action(cx.listener(|this, _: &ClosePicker, _, cx| this.close_picker(cx)))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .absolute()
-        .left(left)
-        .top(top)
         .child(editor.clone().cached(StyleRefinement::default().w(px(theme_editor::WIDTH)).h(px(theme_editor::HEIGHT))))
         .test_support();
     div()
@@ -426,7 +435,7 @@ fn theme_layer(
                 }
             }),
         )
-        .child(body)
+        .child(trapped(body, left, top, trap))
         .test_support()
         .into_any_element()
 }

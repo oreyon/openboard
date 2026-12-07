@@ -18,27 +18,29 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
     }
     for task in &workspace.archived {
         let id = task.id.clone();
-        let restore = parts::pill(SharedString::from(format!("restore-{}", task.id)), "Restore", fg, false)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.act(this.store.restore_task(id.clone()), cx);
-            }))
-            .test_support();
+        let restore =
+            parts::pill(SharedString::from(format!("restore-{}", task.id)), "Restore", fg, false, !workspace.blocked())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.act(this.store.restore_task(id.clone()), cx);
+                }))
+                .test_support();
         let (id, title) = (task.id.clone(), task.title.clone());
-        let delete = parts::pill(SharedString::from(format!("delete-{}", task.id)), "Delete…", fg, false)
-            .on_click(cx.listener(move |this, _, window, cx| {
-                let id = id.clone();
-                this.confirm(
-                    format!("Delete “{title}”?"),
-                    "This can't be undone.",
-                    "Delete",
-                    move |ws, _, cx| {
-                        ws.act(ws.store.delete_task(id.clone()), cx);
-                    },
-                    window,
-                    cx,
-                );
-            }))
-            .test_support();
+        let delete =
+            parts::pill(SharedString::from(format!("delete-{}", task.id)), "Delete…", fg, false, !workspace.blocked())
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    let id = id.clone();
+                    this.confirm(
+                        format!("Delete “{title}”?"),
+                        "This can't be undone.",
+                        "Delete",
+                        move |ws, _, cx| {
+                            ws.act(ws.store.delete_task(id.clone()), cx);
+                        },
+                        window,
+                        cx,
+                    );
+                }))
+                .test_support();
         let row = div()
             .id(SharedString::from(format!("archived-{}", task.id)))
             .flex()

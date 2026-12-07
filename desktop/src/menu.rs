@@ -60,23 +60,19 @@ pub fn builder(
     }
 }
 
-/// Tombol `dots` kecil tanpa latar yang membuka menu ke bawah.
-pub fn dots(id: impl Into<ElementId>, workspace: WeakEntity<Workspace>, items: Vec<MenuItem>) -> impl IntoElement {
-    dots_button(id).dropdown_menu_with_anchor(Anchor::TopRight, builder(workspace, items))
-}
-
-/// `dots` dengan tooltip.
+/// Tombol `dots` kecil tanpa latar, dengan tooltip, yang membuka menu ke bawah.
 pub fn dots_tip(
     id: impl Into<ElementId>,
     tip: &'static str,
+    stop: bool,
     workspace: WeakEntity<Workspace>,
     items: Vec<MenuItem>,
 ) -> impl IntoElement {
-    dots_button(id).tooltip(tip).dropdown_menu_with_anchor(Anchor::TopRight, builder(workspace, items))
+    dots_button(id, stop).tooltip(tip).dropdown_menu_with_anchor(Anchor::TopRight, builder(workspace, items))
 }
 
-fn dots_button(id: impl Into<ElementId>) -> Button {
-    Button::new(id).icon(Icon::empty().path(assets::ui_path("dots"))).ghost().xsmall().compact()
+fn dots_button(id: impl Into<ElementId>, stop: bool) -> Button {
+    Button::new(id).tab_stop(stop).icon(Icon::empty().path(assets::ui_path("dots"))).ghost().xsmall().compact()
 }
 
 /// Pasang menu klik kanan (dan Shift+F10) dengan daftar yang sama ke elemen ber-id.

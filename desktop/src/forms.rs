@@ -117,7 +117,7 @@ pub fn field(title: &'static str, value: impl IntoElement, fg: Rgb) -> Div {
 pub fn task_form(workspace: &Workspace, form: &TaskForm, palette: &Palette, cx: &mut Context<Workspace>) -> Div {
     let fg = palette.page_fg;
     let choice = |id: &'static str, label: String, items: Vec<MenuItem>, cx: &mut Context<Workspace>| {
-        panel::choice_with(id, label.into(), items, fg, palette.border, cx)
+        panel::choice_with(id, label.into(), items, fg, palette.border, true, cx)
     };
 
     let lane_name = workspace.lanes.iter().find(|l| l.id == form.lane).map(|l| l.name.clone()).unwrap_or_default();
