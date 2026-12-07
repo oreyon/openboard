@@ -8,6 +8,9 @@ mod dates;
 mod dialogs;
 mod env;
 mod grain;
+// Parser Markdown dipakai editor notes di F3.5.
+#[allow(dead_code)]
+mod markdown;
 mod menu;
 mod pages;
 mod panel;
