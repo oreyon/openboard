@@ -6,8 +6,10 @@
 #
 # The DMG is attached twice: OpenBoard-0.2.0.dmg, and OpenBoard.dmg, which the
 # site's download links point at through releases/latest, so they never change.
-# The Linux app goes beside it the same way: OpenBoard-0.2.0-linux-x86_64.tar.gz and
-# OpenBoard-linux-x86_64.tar.gz. Unpack it and run ./install.sh; the font and icons are inside.
+# The desktop app (desktop/, GPUI) goes beside it the same way, for Linux and Windows:
+# OpenBoard-0.2.0-linux-x86_64.tar.gz and OpenBoard-linux-x86_64.tar.gz (unpack it and run
+# ./install.sh), OpenBoard-0.2.0-windows-x86_64.zip and OpenBoard-windows-x86_64.zip (unpack it
+# and run install.ps1). The font is built into the app; the icon is inside.
 name: Release
 
 on:
@@ -51,22 +53,27 @@ jobs:
 
   linux:
     needs: dmg
-    # The oldest Ubuntu with GTK 4.12, so the binary runs on it and everything newer.
+    # The Ubuntu the build was tried on, so the binary runs there and on everything newer.
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - name: GTK 4
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev
-      - name: Test and build
-        working-directory: linux
-        run: cargo test --locked && cargo build --release --locked
+      - name: System libraries
+        run: >-
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
+          build-essential pkg-config libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev
+          libxcb1-dev libx11-xcb-dev libfontconfig-dev libfreetype-dev libvulkan-dev
+          libssl-dev libzstd-dev
+      - name: Build
+        working-directory: desktop
+        run: cargo build --release --locked
       - name: Pack
         run: |
           version="${GITHUB_REF_NAME#v}"
           mkdir -p dist/OpenBoard
-          cp linux/target/release/openboard linux/install.sh linux/fonts/Inter-LICENSE.txt LICENSE dist/OpenBoard/
+          cp desktop/target/release/openboard-desktop dist/OpenBoard/openboard
+          cp desktop/install.sh desktop/assets/fonts/Inter-LICENSE.txt LICENSE dist/OpenBoard/
           cp site/shared/icons/columns-dark.png dist/OpenBoard/openboard.png
           tar -C dist -czf "dist/OpenBoard-$version-linux-x86_64.tar.gz" OpenBoard
           cp "dist/OpenBoard-$version-linux-x86_64.tar.gz" dist/OpenBoard-linux-x86_64.tar.gz
@@ -74,6 +81,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$GITHUB_REF_NAME" dist/*.tar.gz
+
+  # Windows gets two executables, as install.ps1 expects: openboard-app.exe is the window (it has no
+  # console, so it can't print), openboard.exe the agent command from the core.
+  windows:
+    needs: dmg
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the app
+        working-directory: desktop
+        run: cargo build --release --locked
+      - name: Build the command
+        working-directory: core
+        run: cargo build --release --locked --bin openboard
+      - name: Pack
+        run: |
+          $version = $env:GITHUB_REF_NAME -replace '^v', ''
+          New-Item -ItemType Directory -Force dist/OpenBoard | Out-Null
+          Copy-Item desktop/target/release/openboard-desktop.exe dist/OpenBoard/openboard-app.exe
+          Copy-Item core/target/release/openboard.exe dist/OpenBoard/openboard.exe
+          Copy-Item desktop/install.ps1, desktop/assets/fonts/Inter-LICENSE.txt, LICENSE dist/OpenBoard/
+          Copy-Item site/shared/icons/columns-dark.png dist/OpenBoard/openboard.png
+          Compress-Archive -Path dist/OpenBoard -DestinationPath "dist/OpenBoard-$version-windows-x86_64.zip"
+          Copy-Item "dist/OpenBoard-$version-windows-x86_64.zip" dist/OpenBoard-windows-x86_64.zip
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload $env:GITHUB_REF_NAME (Get-ChildItem dist/*.zip).FullName
 
   site:
     needs: dmg
