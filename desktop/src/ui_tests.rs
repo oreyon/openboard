@@ -947,3 +947,118 @@ fn display_menu_saves_settings(cx: &mut TestAppContext) {
     assert_eq!(saved.show, [false, true, true, true, true]);
     assert_eq!(saved.done, 7);
 }
+
+/// Isi grup Home yang benar, dihitung langsung dari store dengan aturan app GTK
+/// (`linux/src/pages.rs`, fungsi `home`): `[overdue, due this week, in progress]`.
+fn home_expected(store: &ProjectStore) -> [Vec<String>; 3] {
+    let (today, week) = ("2026-11-18", "2026-11-25");
+    let mut groups: [Vec<String>; 3] = Default::default();
+    for project in store.projects(false).unwrap() {
+        for task in store.tasks(project.id.clone()).unwrap() {
+            let due = task.due_date.as_deref();
+            let open = task.status != TaskStatus::Done;
+            if open && due.is_some_and(|d| d < today) {
+                groups[0].push(task.id.clone());
+            }
+            if open && due.is_some_and(|d| d >= today && d <= week) {
+                groups[1].push(task.id.clone());
+            }
+            if task.status == TaskStatus::Doing {
+                groups[2].push(task.id.clone());
+            }
+        }
+    }
+    groups
+}
+
+#[gpui_kit::test]
+fn home_groups_by_due_date(cx: &mut TestAppContext) {
+    let (handle, workspace) = open_sized(cx, 3000.0, 4000.0);
+    step(cx, handle, |window, cx| window.click("nav-home", cx));
+    let store = cx.update(|cx| workspace.read(cx).store.clone());
+    let expected = home_expected(&store);
+    let blocks = ["home-overdue", "home-week", "home-doing"];
+    step(cx, handle, |window, _| {
+        assert!(window.find("page-home").visible());
+        for (block, ids) in blocks.iter().zip(&expected) {
+            assert!(!ids.is_empty(), "{block} kosong di sample data, test tidak membuktikan apa pun");
+            let scoped = window.within(*block);
+            for id in ids {
+                assert!(scoped.try_find(name("row", id)).is_some(), "task {id} tidak ada di {block}");
+            }
+            // Tidak ada baris lebih dari yang diharapkan.
+            let shown = ids.len();
+            let rows: usize = store
+                .projects(false)
+                .unwrap()
+                .iter()
+                .flat_map(|p| store.tasks(p.id.clone()).unwrap())
+                .filter(|t| scoped.try_find(name("row", &t.id)).is_some())
+                .count();
+            assert_eq!(rows, shown, "jumlah baris {block}");
+        }
+    });
+}
+
+#[gpui_kit::test]
+fn home_opens_project_and_task(cx: &mut TestAppContext) {
+    use crate::state::View;
+    let (handle, workspace) = open_sized(cx, 3000.0, 4000.0);
+    step(cx, handle, |window, cx| window.click("nav-home", cx));
+    let store = cx.update(|cx| workspace.read(cx).store.clone());
+    let projects = store.projects(false).unwrap();
+    // Kartu project terakhir (bukan yang sedang terbuka) membuka board project itu.
+    let target = projects.last().unwrap().clone();
+    assert_ne!(cx.update(|cx| workspace.read(cx).pid.clone()), target.id);
+    step(cx, handle, |window, cx| window.click(name("home-project", &target.id), cx));
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.pid, target.id);
+        assert_eq!(ws.view, View::Items);
+    });
+
+    // Baris In progress membuka task di board project-nya, walau project lain sedang terbuka.
+    step(cx, handle, |window, cx| window.click("nav-home", cx));
+    let doing = home_expected(&store)[2].clone();
+    let task = doing
+        .iter()
+        .flat_map(|id| projects.iter().flat_map(|p| store.tasks(p.id.clone()).unwrap()).find(|t| &t.id == id))
+        .find(|t| t.project_id != target.id)
+        .expect("ada task In progress di project lain");
+    step(cx, handle, |window, cx| window.within("home-doing").click(name("row", &task.id), cx));
+    cx.update(|cx| {
+        let ws = workspace.read(cx);
+        assert_eq!(ws.pid, task.project_id);
+        assert_eq!(ws.view, View::Items);
+        assert_eq!(ws.selected.as_deref(), Some(task.id.as_str()));
+    });
+    step(cx, handle, |window, _| assert!(window.find(name("card", &task.id)).visible()));
+}
+
+#[gpui_kit::test]
+fn overview_counts(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, cx| window.click("nav-overview", cx));
+    let (pid, lanes, store) = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        (ws.pid.clone(), ws.lanes.clone(), ws.store.clone())
+    });
+    let tasks = store.tasks(pid).unwrap();
+    let done = tasks.iter().filter(|t| t.status == TaskStatus::Done).count();
+    let overdue = tasks
+        .iter()
+        .filter(|t| t.status != TaskStatus::Done && t.due_date.as_deref().is_some_and(|d| d < "2026-11-18"))
+        .count();
+    assert!(done > 0 && done < tasks.len(), "sample harus punya task done dan open");
+    let text = crate::pages::overview::summary(&tasks, "2026-11-18");
+    assert_eq!(text, format!("{} open, {} done, {} overdue", tasks.len() - done, done, overdue));
+    assert_eq!(crate::pages::overview::percent(1, 3), "33%");
+    assert_eq!(crate::pages::overview::percent(0, 0), "0%");
+    assert!(!lanes.is_empty());
+    step(cx, handle, |window, _| {
+        assert!(window.find("overview-progress").visible());
+        for lane in &lanes {
+            assert!(window.within("page-overview").find(name("overview-lane", &lane.id)).visible());
+        }
+    });
+}

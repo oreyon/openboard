@@ -233,7 +233,6 @@ pub fn badge(count: usize, fg: Rgb) -> Div {
 }
 
 /// Progress bar 5 px, radius 3: `done` dari `total` diisi warna accent.
-#[allow(dead_code)]
 pub fn progress(done: usize, total: usize, fg: Rgb, accent: Rgb) -> Div {
     let fraction = if total == 0 { 0.0 } else { done as f32 / total as f32 };
     div()
@@ -246,7 +245,6 @@ pub fn progress(done: usize, total: usize, fg: Rgb, accent: Rgb) -> Div {
 }
 
 /// Block halaman: latar card, radius 12, padding 16x18, header icon + judul tebal.
-#[allow(dead_code)]
 pub fn block(icon_name: &str, title: impl Into<SharedString>, palette: &Palette) -> Div {
     let fg = palette.page_fg;
     let head = div()

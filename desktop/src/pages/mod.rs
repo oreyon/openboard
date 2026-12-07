@@ -7,7 +7,7 @@ mod labels;
 mod list;
 mod menus;
 mod modules;
-mod overview;
+pub mod overview;
 
 use gpui_kit::*;
 use openboard_core::{Lane, Project, TaskStatus};

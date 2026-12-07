@@ -32,7 +32,6 @@ pub fn short_date(day: &str) -> Option<String> {
 }
 
 /// Hari panjang untuk Home: "Wednesday, November 18, 2026".
-#[allow(dead_code)]
 pub fn long_date(today: Date) -> String {
     today.strftime("%A, %B %-d, %Y").to_string()
 }
@@ -46,7 +45,6 @@ pub fn stamp(ms: i64) -> String {
 }
 
 /// Sapaan Home menurut jam lokal.
-#[allow(dead_code)]
 pub fn greeting(hour: i8) -> &'static str {
     match hour {
         5..12 => "Good morning",
@@ -75,7 +73,6 @@ impl Clock {
         }
     }
 
-    #[allow(dead_code)]
     pub fn today(&self) -> Date {
         self.fixed.unwrap_or_else(|| ZonedDateTime::now().date())
     }
