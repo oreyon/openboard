@@ -12,7 +12,7 @@ no accounts or servers. Changes that keep it lean are the easiest to take.
 
 ## Making a change
 
-1. Build it: `./build.sh --open` (see [Build from source](README.md#build-from-source)).
+1. Build it: `./build.sh --open` (see [Build from source](README.md#build-from-source-mac)).
 2. Rules and data changes go in the Rust core (`core/`), each with a test: `cd core && cargo test`.
 3. A new stored field needs a migration appended to `MIGRATIONS` in `core/src/db.rs`, so existing
    data keeps loading.
