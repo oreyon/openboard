@@ -52,10 +52,21 @@ pub fn page(workspace: &Workspace, palette: &Palette, cx: &mut Context<Workspace
             shell(workspace, palette, project, "layers", "Work items", Some(toolbar), body, cx)
         }
         View::Modules => {
-            shell(workspace, palette, project, "cube", "Modules", None, modules::page(workspace, palette, cx), cx)
+            let toolbar = modules::toolbar(workspace, palette, cx);
+            shell(
+                workspace,
+                palette,
+                project,
+                "cube",
+                "Modules",
+                Some(toolbar),
+                modules::page(workspace, palette, cx),
+                cx,
+            )
         }
         View::Labels => {
-            shell(workspace, palette, project, "tag", "Labels", None, labels::page(workspace, palette, cx), cx)
+            let toolbar = labels::toolbar(workspace, palette, cx);
+            shell(workspace, palette, project, "tag", "Labels", Some(toolbar), labels::page(workspace, palette, cx), cx)
         }
         View::Archived => {
             shell(workspace, palette, project, "archive", "Archived", None, archived::page(workspace, palette, cx), cx)
@@ -99,6 +110,30 @@ fn items_toolbar(workspace: &Workspace, palette: &Palette, cx: &mut Context<Work
         bar = bar.child(pill.test_support());
     }
     bar.into_any_element()
+}
+
+/// Toolbar halaman daftar (`bar` di GTK): icon, judul tebal, jumlah, lalu tombol di kanan.
+fn count_bar(
+    palette: &Palette,
+    icon: &str,
+    title: &'static str,
+    count: usize,
+    trailing: impl IntoElement,
+) -> AnyElement {
+    let fg = palette.page_fg;
+    head_row(palette)
+        .py(px(8.0))
+        .child(parts::icon(icon, 16.0, fg.rgba()))
+        .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+        .child(parts::badge(count, fg))
+        .child(div().flex_1())
+        .child(trailing)
+        .into_any_element()
+}
+
+/// Isi halaman daftar yang bisa di-scroll, dengan id halaman untuk test.
+fn list_body(id: &'static str, body: Div) -> AnyElement {
+    div().id(id).flex_1().min_h(px(0.0)).overflow_y_scroll().child(body).test_support().into_any_element()
 }
 
 /// Header plus isi, ditumpuk vertikal mengisi kartu halaman.

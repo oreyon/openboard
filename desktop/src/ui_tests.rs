@@ -1062,3 +1062,134 @@ fn overview_counts(cx: &mut TestAppContext) {
         }
     });
 }
+
+/// Buka menu lewat tombol `id`, tekan down `downs` kali, lalu Enter.
+fn pick(cx: &mut TestAppContext, handle: AnyWindowHandle, id: ElementId, downs: usize) {
+    step(cx, handle, |window, cx| window.click(id, cx));
+    step(cx, handle, |window, _| assert!(window.find("popup-menu").visible(), "menu tidak terbuka"));
+    for _ in 0..downs {
+        step(cx, handle, |window, cx| window.press("down", cx));
+    }
+    step(cx, handle, |window, cx| window.press("enter", cx));
+}
+
+/// Isi prompt yang sedang terbuka dan tekan Enter.
+fn type_in_prompt(cx: &mut TestAppContext, handle: AnyWindowHandle, text: &str) {
+    step(cx, handle, |window, cx| {
+        assert!(window.find("dialog-input").visible(), "prompt tidak terbuka");
+        window.input(text, cx);
+        window.press("enter", cx);
+    });
+}
+
+#[gpui_kit::test]
+fn modules_create_rename_delete(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, cx| window.click("nav-modules", cx));
+    let modules = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            ws.store.modules(ws.pid.clone()).unwrap()
+        })
+    };
+    let before = modules(cx).len();
+
+    step(cx, handle, |window, cx| window.click("new-module", cx));
+    type_in_prompt(cx, handle, "Peluncuran 🚀");
+    let created = modules(cx).into_iter().find(|m| m.name == "Peluncuran 🚀").expect("module baru tidak tersimpan");
+    assert_eq!(modules(cx).len(), before + 1);
+    step(cx, handle, |window, _| assert!(window.find(name("module", &created.id)).visible()));
+
+    // Menu: Show work items, Pin to sidebar, Rename…, Description…, Delete….
+    pick(cx, handle, name("module-menu", &created.id), 3);
+    type_in_prompt(cx, handle, "Rilis");
+    pick(cx, handle, name("module-menu", &created.id), 4);
+    type_in_prompt(cx, handle, "Semua yang ikut rilis");
+    let edited = modules(cx).into_iter().find(|m| m.id == created.id).unwrap();
+    assert_eq!((edited.name.as_str(), edited.description.as_str()), ("Rilis", "Semua yang ikut rilis"));
+
+    // Pin lalu Show work items.
+    pick(cx, handle, name("module-menu", &created.id), 2);
+    cx.update(|cx| assert!(workspace.read(cx).pins.iter().any(|p| p.item_id == created.id), "module tidak ter-pin"));
+
+    // Delete lewat konfirmasi: Cancel dulu, lalu Delete.
+    pick(cx, handle, name("module-menu", &created.id), 5);
+    step(cx, handle, |window, cx| window.click("dialog-cancel", cx));
+    assert_eq!(modules(cx).len(), before + 1);
+    pick(cx, handle, name("module-menu", &created.id), 5);
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    assert_eq!(modules(cx).len(), before);
+    step(cx, handle, |window, _| assert!(window.try_find(name("module", &created.id)).is_none()));
+
+    let first = modules(cx)[0].id.clone();
+    pick(cx, handle, name("module-menu", &first), 1);
+    cx.update(|cx| assert_eq!(workspace.read(cx).view, crate::state::View::Items));
+}
+
+#[gpui_kit::test]
+fn labels_create_recolor_delete(cx: &mut TestAppContext) {
+    use crate::parts::TOKENS;
+    let (handle, workspace) = open(cx);
+    step(cx, handle, |window, cx| window.click("nav-labels", cx));
+    let labels = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let ws = workspace.read(cx);
+            ws.store.labels(ws.pid.clone()).unwrap()
+        })
+    };
+    let before = labels(cx).len();
+
+    step(cx, handle, |window, cx| window.click("new-label", cx));
+    type_in_prompt(cx, handle, "Penting");
+    let created = labels(cx).into_iter().find(|l| l.name == "Penting").expect("label baru tidak tersimpan");
+    assert_eq!(created.color, TOKENS[before % TOKENS.len()], "warna tidak bergiliran");
+    step(cx, handle, |window, _| assert!(window.find(name("label", &created.id)).visible()));
+
+    // Menu: Rename…, warna selain warna sekarang, Delete….
+    pick(cx, handle, name("label-menu", &created.id), 1);
+    type_in_prompt(cx, handle, "Mendesak");
+    let first_other = *TOKENS.iter().find(|t| **t != created.color).unwrap();
+    pick(cx, handle, name("label-menu", &created.id), 2);
+    let edited = labels(cx).into_iter().find(|l| l.id == created.id).unwrap();
+    assert_eq!((edited.name.as_str(), edited.color.as_str()), ("Mendesak", first_other));
+
+    pick(cx, handle, name("label-menu", &created.id), TOKENS.len() + 1);
+    step(cx, handle, |window, _| assert!(window.find("dialog").visible(), "konfirmasi hapus tidak terbuka"));
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    assert_eq!(labels(cx).len(), before);
+    step(cx, handle, |window, _| assert!(window.try_find(name("label", &created.id)).is_none()));
+}
+
+#[gpui_kit::test]
+fn archived_restore(cx: &mut TestAppContext) {
+    let (handle, workspace) = open(cx);
+    let (task, other) = cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let (task, other) = (ws.tasks[0].id.clone(), ws.tasks[1].id.clone());
+            ws.store.archive_task(task.clone()).unwrap();
+            ws.store.archive_task(other.clone()).unwrap();
+            ws.reload();
+            ws.go(crate::state::View::Archived, cx);
+            (task, other)
+        })
+    });
+    step(cx, handle, |window, _| {
+        assert!(window.within("page-archived").find(name("archived", &task)).visible());
+        assert!(window.find(name("archived", &other)).visible());
+    });
+
+    step(cx, handle, |window, cx| window.click(name("restore", &task), cx));
+    assert!(stored_task(&workspace, cx, &task).is_some(), "task tidak kembali ke board");
+    step(cx, handle, |window, _| assert!(window.try_find(name("archived", &task)).is_none()));
+
+    // Delete hanya lewat konfirmasi.
+    step(cx, handle, |window, cx| window.click(name("delete", &other), cx));
+    step(cx, handle, |window, cx| window.click("dialog-ok", cx));
+    let archived = cx.update(|cx| {
+        let ws = workspace.read(cx);
+        ws.store.archived_tasks(ws.pid.clone()).unwrap()
+    });
+    assert!(!archived.iter().any(|t| t.id == other), "task tidak terhapus");
+    assert!(stored_task(&workspace, cx, &other).is_none());
+    step(cx, handle, |window, _| assert!(window.find("page-archived").visible()));
+}
