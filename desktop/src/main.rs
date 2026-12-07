@@ -1,0 +1,85 @@
+//! OpenBoard di GPUI: prototype F1. Hanya jalan dengan `OPENBOARD_STORE` supaya store asli aman.
+// Di release tidak ada jendela console di belakang app.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod env;
+mod theme;
+mod workspace;
+
+use std::borrow::Cow;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use gpui_kit::component::theme::Theme;
+use gpui_kit::*;
+use openboard_core::ProjectStore;
+
+use crate::env::Config;
+use crate::workspace::Workspace;
+
+/// Inter yang sama dengan app GTK (SIL OFL).
+const INTER: &[u8] = include_bytes!("../../linux/fonts/InterVariable.ttf");
+
+fn main() -> ExitCode {
+    let config = match Config::from_env() {
+        Ok(config) => config,
+        Err(message) => {
+            eprintln!("openboard-desktop: {message}");
+            return ExitCode::from(2);
+        }
+    };
+    let store = match open_store(&config) {
+        Ok(store) => store,
+        Err(message) => {
+            eprintln!("openboard-desktop: {message}");
+            return ExitCode::from(1);
+        }
+    };
+
+    gpui_kit::application().with_quit_mode(QuitMode::LastWindowClosed).run(move |cx| {
+        gpui_kit::init(cx);
+        let family = load_font(cx);
+        Theme::update(cx, |theme| theme.font_family = family.clone());
+
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size(px(1280.0), px(800.0)), cx))),
+            titlebar: Some(TitlebarOptions { title: Some("OpenBoard".into()), ..Default::default() }),
+            ..Default::default()
+        };
+        let startup_log = config.startup_log.clone();
+        gpui_kit::open_window(options, cx, |window, cx| {
+            if let Some(path) = startup_log {
+                // Frame pertama: dipakai F1.2 untuk mengukur waktu start.
+                window.on_next_frame(move |_, _| env::write_startup_log(&path));
+            }
+            cx.new(|cx| Workspace::new(store, config.appearance, family, window, cx))
+        })
+        .expect("gagal membuka window");
+        cx.activate(true);
+    });
+    ExitCode::SUCCESS
+}
+
+fn open_store(config: &Config) -> Result<Arc<ProjectStore>, String> {
+    let store = ProjectStore::open(config.store.clone()).map_err(|e| format!("tidak bisa membuka store: {e}"))?;
+    if let Some(seed) = &config.seed {
+        env::seed_if_empty(&store, seed)?;
+    }
+    Ok(store)
+}
+
+/// Daftarkan Inter dan kembalikan nama family-nya. Di Windows (DirectWrite) namanya
+/// `Inter Variable Text`; platform lain bisa `Inter Variable` atau `Inter`, jadi dicek dari daftar font.
+fn load_font(cx: &mut App) -> SharedString {
+    if let Err(error) = cx.text_system().add_fonts(vec![Cow::Borrowed(INTER)]) {
+        eprintln!("openboard-desktop: Inter gagal dimuat: {error}");
+    }
+    let names = cx.text_system().all_font_names();
+    match ["Inter Variable", "Inter Variable Text", "Inter"].into_iter().find(|name| names.iter().any(|n| n == name)) {
+        Some(name) => name.into(),
+        None => {
+            eprintln!("openboard-desktop: family Inter tidak ditemukan, pakai Segoe UI");
+            "Segoe UI".into()
+        }
+    }
+}
