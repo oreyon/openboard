@@ -6,7 +6,7 @@ worth building: it has the sidebar and every page (Home, Overview, Kanban and Li
 Display, Modules, Labels, Archived), the task panel with a Markdown notes editor, every dialog of the
 GTK app (work item and project forms, Settings, Ctrl K, icon picker, theme editor, export and
 import), its keyboard shortcuts, and it picks up changes from the `openboard` command within a
-second. No date picker (a text field, as in GTK), `openboard` command, or installer yet.
+second. No date picker (a text field, as in GTK).
 
 ## Layout
 
@@ -60,6 +60,22 @@ the shortcuts below are off while any of them is open. A form writes the store o
 | Ctrl Enter | Move the open work item to Done |
 | Escape | Close the error, picker, dialog, or task panel |
 | Tab, Enter | Focus and open sidebar rows, cards, List rows, and Home cards |
+
+## Install
+
+For this user, without GTK and without administrator or root rights. From the repository root:
+
+```
+powershell -ExecutionPolicy Bypass -File desktop\install.ps1   # Windows
+sh desktop/install.sh                                        # Linux
+```
+
+Windows builds both crates and installs `openboard-app.exe` (the window) and `openboard.exe` (the
+agent command) in `%LOCALAPPDATA%\Programs\OpenBoard` (`-Target <folder>` for another), with a Start
+menu shortcut (`-NoShortcut` skips it). GTK files left there by the old app (`*.dll`, `gdbus.exe`,
+`share\`) are removed. Linux installs one `openboard` (the window without arguments, the agent
+command with them) in `~/.local/bin`, a desktop entry, and the icon (`XDG_BIN_HOME`, `XDG_DATA_HOME`).
+In a release download, run the script beside the executables; it installs them without building.
 
 ## Toolchain
 
